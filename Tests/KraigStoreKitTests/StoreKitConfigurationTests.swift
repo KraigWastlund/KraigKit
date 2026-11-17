@@ -28,11 +28,11 @@ final class StoreKitConfigurationTests: XCTestCase {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "KraigKitTest", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
         session.disableDialogs = true
-        try session.resetToDefaultState()
+        session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
 
-        try session.buyProduct(identifier: productID)
+        let transaction = try await session.buyProduct(identifier: productID)
 
         let backend = StoreKitBackend()
         var entitled = await backend.currentEntitlements()
@@ -42,8 +42,12 @@ final class StoreKitConfigurationTests: XCTestCase {
         }
         XCTAssertTrue(entitled.contains(productID))
 
-        try session.refundTransaction(identifier: productID)
-        let afterRefund = await backend.currentEntitlements()
+        try session.refundTransaction(identifier: UInt(transaction.id))
+        var afterRefund = await backend.currentEntitlements()
+        if afterRefund.contains(productID) {
+            try await Task.sleep(nanoseconds: 300_000_000)
+            afterRefund = await backend.currentEntitlements()
+        }
         XCTAssertFalse(afterRefund.contains(productID))
     }
 }
