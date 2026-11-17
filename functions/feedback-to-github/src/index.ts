@@ -1,0 +1,55 @@
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { onCall, HttpsError, type FunctionsErrorCode } from "firebase-functions/v2/https";
+import { defineSecret, defineString } from "firebase-functions/params";
+import { FeedbackFailure, handleFeedback } from "./feedback.js";
+import { firestoreRateLimiter } from "./firestore.js";
+import { createGitHubClient } from "./github.js";
+
+initializeApp();
+
+const githubToken = defineSecret("GITHUB_FEEDBACK_TOKEN");
+const githubRepo = defineString("GITHUB_FEEDBACK_REPO");
+
+function httpsCode(code: FeedbackFailure["code"]): FunctionsErrorCode {
+  switch (code) {
+    case "app-check":
+      return "failed-precondition";
+    case "invalid":
+      return "invalid-argument";
+    case "rate-limited":
+      return "resource-exhausted";
+    case "misconfigured":
+      return "failed-precondition";
+    case "github":
+      return "unavailable";
+  }
+}
+
+/// Callable `feedbackToGithub`. App Check is required. The GitHub token is read from Secret Manager.
+export const feedbackToGithub = onCall(
+  {
+    secrets: [githubToken],
+    enforceAppCheck: true,
+    consumeAppCheckToken: true,
+  },
+  async (request) => {
+    try {
+      const result = await handleFeedback({
+        appCheckAppId: request.app?.appId ?? null,
+        payload: request.data,
+        repo: githubRepo.value(),
+        token: githubToken.value(),
+        now: Date.now(),
+        limiter: firestoreRateLimiter(getFirestore()),
+        github: createGitHubClient(fetch),
+      });
+      return { number: result.number, url: result.url };
+    } catch (error) {
+      if (error instanceof FeedbackFailure) {
+        throw new HttpsError(httpsCode(error.code), error.code);
+      }
+      throw new HttpsError("internal", "feedback-failed");
+    }
+  },
+);

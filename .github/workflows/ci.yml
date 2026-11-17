@@ -13,10 +13,11 @@ concurrency:
 jobs:
   ios-simulator:
     name: iOS Simulator
-    # macos-26 often sits in the arm64 queue until GitHub cancels the job
-    # ("not acquired by Runner"). A cancelled matrix leg fails the workflow
-    # even if another leg passes, so this job runs on macos-15, which still
-    # has Xcode 26.x. The next step selects the newest 26.x that is installed.
+    # macos-15 still has Xcode 26 and acquired a runner on run 44169544719.
+    # GitHub cancels a hosted macOS job that is still queued after about 15
+    # minutes ("not acquired by Runner"). timeout-minutes does not extend that
+    # wait, and a second runner label in a matrix fails the workflow when the
+    # unacquired leg is cancelled. Requeue this single macos-15 job instead.
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -56,3 +57,22 @@ jobs:
 
       - name: Build and test
         run: bash scripts/ios-simulator-tests.sh
+
+  feedback-function:
+    name: Feedback function
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: functions/feedback-to-github/package-lock.json
+
+      - name: Test
+        working-directory: functions/feedback-to-github
+        run: npm ci && npm test && npm run typecheck

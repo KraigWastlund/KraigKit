@@ -15,6 +15,12 @@ let package = Package(
     products: [
         .library(name: "KraigLogging", targets: ["KraigLogging"]),
         .library(name: "KraigCrashlytics", targets: ["KraigCrashlytics"]),
+        .library(name: "KraigStoreKit", targets: ["KraigStoreKit"]),
+        .library(name: "KraigFirebase", targets: ["KraigFirebase"]),
+        .library(name: "KraigShare", targets: ["KraigShare"]),
+        .library(name: "KraigRating", targets: ["KraigRating"]),
+        .library(name: "KraigWhatsNew", targets: ["KraigWhatsNew"]),
+        .library(name: "KraigFeedback", targets: ["KraigFeedback"]),
     ],
     dependencies: [
         .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "13.1.1"),
@@ -31,6 +37,60 @@ let package = Package(
             dependencies: [
                 "KraigLogging",
                 .product(name: "FirebaseCrashlytics", package: "firebase-ios-sdk"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigStoreKit",
+            dependencies: [
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigFirebase",
+            dependencies: [
+                "KraigLogging",
+                .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigShare",
+            dependencies: [
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigRating",
+            dependencies: [
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigWhatsNew",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigFeedback",
+            dependencies: [
+                "KraigLogging",
+                .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
+                .product(name: "FirebaseFunctions", package: "firebase-ios-sdk"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -54,10 +114,76 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "KraigFeedbackTests",
+            dependencies: [
+                "KraigFeedback",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigWhatsNewTests",
+            dependencies: ["KraigWhatsNew"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigRatingTests",
+            dependencies: [
+                "KraigRating",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigShareTests",
+            dependencies: [
+                "KraigShare",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigFirebaseTests",
+            dependencies: [
+                "KraigFirebase",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigStoreKitTests",
+            dependencies: [
+                "KraigStoreKit",
+                "KraigLogging",
+            ],
+            resources: [
+                .copy("Resources/KraigKitTest.storekit"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
             name: "KraigKitSwift5ClientTests",
             dependencies: [
                 "KraigLogging",
                 "KraigCrashlytics",
+                "KraigStoreKit",
+                "KraigFirebase",
+                "KraigShare",
+                "KraigRating",
+                "KraigWhatsNew",
+                "KraigFeedback",
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),

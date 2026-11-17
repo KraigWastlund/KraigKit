@@ -1,19 +1,32 @@
 # KraigKit
 
-Shared Swift package for Kraig's iOS apps. Phase 1 has two products:
+Shared Swift package for Kraig's iOS apps.
+
+Phase 1 tag **0.1.0** has two products:
 
 | Product | Depends on | What it does |
 | --- | --- | --- |
 | `KraigLogging` | nothing (uses `os.Logger`) | Levels, categories, redaction, extra sinks, an in-memory recent-line buffer |
 | `KraigCrashlytics` | `KraigLogging` and Firebase Crashlytics `13.1.1` or later | Forwards logs and non-fatals to Crashlytics |
 
-The kit does not know about an app's screens, product identifiers, or appearance. It does not call `FirebaseApp.configure()`. That stays in the app (or a later Firebase product). `KraigCrashlytics` links the `FirebaseCrashlytics` product only. It does not depend on Firebase Analytics.
+Phase 2 adds six products and a Cloud Function. This change does not tag that release. Pin the tag Kraig cuts for it. Until then, 0.1.0 is the only tagged release, and it does not contain the phase 2 products.
 
-Targets compile in Swift 6 language mode. Apps can stay on Swift 5. Public types are `Sendable`, and the Crashlytics import is `@preconcurrency` so a Swift 5 app is not forced onto Swift 6. Deployment targets are iOS 17 and macOS 14. macOS is there so the package resolves on a Mac; the apps are iOS, and CI builds for the iOS Simulator.
+| Product | Depends on | What it does |
+| --- | --- | --- |
+| `KraigStoreKit` | `KraigLogging` | StoreKit 2 purchases, restore, entitlements, and Apple offer-code redemption |
+| `KraigFirebase` | `KraigLogging` and FirebaseCore `13.1.1` or later | Configures Firebase when the plist is present, and never twice |
+| `KraigShare` | `KraigLogging` | Share sheet, smart links, and per-destination routing. The app draws the images |
+| `KraigRating` | `KraigLogging` | Review prompt thresholds, version gate, cooldown, and suppression |
+| `KraigWhatsNew` | nothing | Last-seen version tracking, plus a plain list the app can replace |
+| `KraigFeedback` | `KraigLogging` and FirebaseFunctions `13.1.1` or later | Sends a message and redacted logs to the app's Firebase project |
+
+The kit does not know about an app's product identifiers or brand appearance. `KraigCrashlytics` does not call `FirebaseApp.configure()`. `KraigFirebase` does, only when `GoogleService-Info.plist` is in the app bundle. `KraigCrashlytics` links the `FirebaseCrashlytics` product only. It does not depend on Firebase Analytics.
+
+Targets compile in Swift 6 language mode. Apps can stay on Swift 5. Public types are `Sendable`, and the Firebase imports are `@preconcurrency` so a Swift 5 app is not forced onto Swift 6. Deployment targets are iOS 17 and macOS 14. macOS is there so the package resolves on a Mac; the apps are iOS, and CI builds for the iOS Simulator.
 
 ## Add the package
 
-Pin the remote package to exact version **0.1.0**.
+Pin phase 1 to exact version **0.1.0**. Pin phase 2 to the tag Kraig cuts for that release. Do not point an app at a moving branch.
 
 The repository is private. The Xcode or CI account that resolves packages needs access to it.
 
@@ -198,12 +211,198 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 - `CrashlyticsValue`, `CrashlyticsNonFatal`
 - `CrashlyticsCollection` — `shouldEnableCollection(isDebug:isRunningTests:userOptOut:)`, `isDebugBuild`, `isRunningUnderTests`, `infoPlistKey`
 
+`KraigStoreKit`
+
+- `StoreProductInfo`, `StorePurchaseOutcome`, `StoreError`
+- `StoreBackend` — `products(for:)`, `purchase(_:)`, `currentEntitlements()`, `sync()`, `observeTransactions(_:)`, `presentOfferCodeRedemption()`
+- `StoreKitBackend`, `FakeStoreBackend`
+- `View.offerCodeRedemption(isPresented:backend:onCompletion:)`
+
+`KraigFirebase`
+
+- `FirebaseBootstrap` — `plistResourceName`, `hasConfiguration(bundle:)`, `configureIfPossible(bundle:installAppCheckProvider:log:)`, and the same method with an injected `FirebaseConfiguring` client
+- `FirebaseConfiguring`
+
+`KraigShare`
+
+- `KraigShare.share(image:title:caption:path:altText:verticalImage:verticalClip:anchor:)` and `share(payload:anchor:)`
+- `ShareLinkConfig`, `ShareLinkBuilder`, `ShareDestination`, `ShareRouter`, `ShareRoute`
+- `SharePayload`, `ShareItemBuilder`, `ShareBuiltItem`
+- `ShareExternalApps`, `ShareActivityTitles`, `ShareActivityAvailability`, `ShareAnchor`
+- `ShareImageRendering`, `ShareImageFooter`
+- `View.kraigShareSheet(isPresented:payload:share:)`
+
+`KraigRating`
+
+- `RatingPolicy`, `RatingGate`, `RatingEligibility`, `RatingSuppression`, `RatingSnapshot`
+- `RatingStateStoring`, `MemoryRatingStore`, `UserDefaultsRatingStore`
+- `ReviewRequesting`, `SystemReviewRequester`, `ClosureReviewRequester`
+- `View.kraigRatingPrompt(when:gate:)`
+
+`KraigWhatsNew`
+
+- `WhatsNewTracker`, `WhatsNewOccasion`, `WhatsNewVersion`, `WhatsNewItem`
+- `WhatsNewVersionStoring`, `MemoryWhatsNewStore`, `UserDefaultsWhatsNewStore`
+- `WhatsNewView`
+
+`KraigFeedback`
+
+- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`
+- `FeedbackReport`, `FeedbackPayload`, `FeedbackDeviceInfo`, `FeedbackLogLine`, `FeedbackChannel`
+- `FeedbackContext`, `FeedbackChannelDetector`, `FeedbackMessage`, `FeedbackRateLimit`
+- `FeedbackTransport`, `CallableFeedbackTransport`
+- `FeedbackStateStoring`, `MemoryFeedbackStore`, `UserDefaultsFeedbackStore`
+
+## KraigStoreKit
+
+The app owns product ids, prices, and the store screen. The kit loads products, purchases, restores, and reads entitlements.
+
+```swift
+let store = StoreKitBackend(log: log)
+let products = try await store.products(for: productIDs)
+let outcome = try await store.purchase(productIDs[0])
+let updates = store.observeTransactions {
+    let owned = await store.currentEntitlements()
+    // The app saves `owned`. Revoked transactions are already omitted.
+}
+try await store.sync()
+try await store.presentOfferCodeRedemption()
+```
+
+`purchase` returns `.purchased`, `.pending` (Ask to Buy), or `.cancelled`. It throws `StoreError.unavailable` when the store cannot be reached, `StoreError.unknownProduct` for an id the store does not know, and `StoreError.failedVerification` when the transaction signature does not check out.
+
+Offer codes use Apple's sheet (`AppStore.presentOfferCodeRedeemSheet`, also available as `offerCodeRedemption(isPresented:backend:)`). The sheet does not return a product id. A redeemed code arrives on `Transaction.updates`, is finished, and then shows up in `currentEntitlements()`. `sync()` restores it later. There is no text field and no bypass code.
+
+`FakeStoreBackend` is the stand-in for tests and previews. Set `redeemedProductID` before presenting the sheet to simulate a redeemed entitlement.
+
+Logs use category `store` and name the outcome only. Product ids are not written.
+
+To make offer codes, in App Store Connect open the app, then Monetization, then Subscriptions or In-App Purchases, then the product, then Offer Codes. Create a custom code for that product and send the code to a friend. They redeem it in the app's sheet, or in the App Store. The kit does not create codes.
+
+## KraigFirebase
+
+Call this after the Crashlytics collection policy and before any other Firebase use. Pass the app's App Check factory in the closure. The kit does not choose a provider.
+
+```swift
+crashlytics.applyCollectionPolicy(userOptOut: userOptOut)
+let configured = FirebaseBootstrap.configureIfPossible(log: log) {
+    AppCheck.setAppCheckProviderFactory(appCheckFactory)
+}
+```
+
+Returns false when `GoogleService-Info.plist` is missing. A second call does not configure again and does not replace the factory. The plist stays in the app. Nothing from it is logged. Logs use category `firebase`.
+
+## KraigShare
+
+The app draws every image. The kit asks for them lazily and routes them.
+
+```swift
+let share = KraigShare(
+    config: ShareLinkConfig(
+        universalLinkHost: "links.example.com",
+        appStoreID: "1234567890",
+        providerToken: providerToken // nil until the provider token exists
+    ),
+    externalApps: ShareExternalApps(facebookAppID: facebookAppID), // nil hides Stories rows
+    log: log
+)
+share.share(
+    image: cardPNG,
+    title: title,
+    caption: caption,
+    path: "/level/3",
+    altText: altText,
+    verticalImage: { portraitPNG },
+    verticalClip: { clipURL }
+)
+```
+
+`ShareLinkBuilder` builds `https://<host><path>?pt=<token>&ct=share-<destination>` and the fallback `https://apps.apple.com/app/id<appId>?pt=<token>&ct=share-<destination>&mt=8`. `pt` is omitted when the app has no provider token. A full URL passed as the path keeps its path and query, and the configured host replaces the original host.
+
+| Destination | Format | How the link travels |
+| --- | --- | --- |
+| Messages | Rich `LPLinkMetadata` bubble with the card image | `ct=share-messages` on the universal link in the metadata |
+| Instagram Stories | 9:16 clip, or the 9:16 still | Link sticker (`contentURL`) and `ct=share-instagram-stories` |
+| Facebook Stories | 9:16 clip, or the 9:16 still | Link sticker and `ct=share-facebook-stories` |
+| TikTok | 9:16 clip, or the 9:16 still | Caption and link copied to the pasteboard, `ct=share-tiktok` |
+| X, Threads, WhatsApp, Mail, Slack | Wide card plus caption | `caption — link`, `ct` named for that destination |
+| Save to Photos, Copy | Full-resolution card | Link copied with the image |
+| Anything else | Wide card plus caption | `caption — link`, `ct=share-other` |
+
+`ShareImageRendering.pngData(of:size:scale:)` renders a view the app supplies. `ShareImageFooter.addingFooter(to:text:)` draws one caller-supplied line along the bottom. Neither one is a card template.
+
+Stories rows stay hidden until the app passes a Meta app id and that app is installed. The app's Info.plist `LSApplicationQueriesSchemes` needs `instagram-stories`, `facebook-stories`, `tiktok`, and `snssdk1233`. TikTok's row copies the caption and opens TikTok. Putting the clip into TikTok's composer needs TikTok's Share Kit, which is not in this package.
+
+Logs use category `share` and record the destination, the format, and the activity type. Captions, paths, and the provider token are not written.
+
+The universal link opens the app only after the domain hosts an `apple-app-site-association` file and a small page that redirects everyone else to the App Store URL, keeping `pt` and `ct`. This package does not host that.
+
+## KraigRating
+
+The app reports launches and positive events. It also sets `suppression` to `.midActivity` or `.afterNegativeMoment` around moments that must not ask. Defaults are three events, 120 days between prompts, once per version, and no prompt on the first launch.
+
+```swift
+let rating = RatingGate(store: UserDefaultsRatingStore(defaults: .standard), version: version, log: log)
+rating.noteLaunch()
+rating.recordSignificantEvent()
+rating.requestReviewIfEligible(using: SystemReviewRequester())
+```
+
+SwiftUI can use `.kraigRatingPrompt(when:token, gate: rating)`, which calls `requestReview`.
+
+Logs use category `rating` and name the skip reason only.
+
+## KraigWhatsNew
+
+```swift
+let tracker = WhatsNewTracker(store: UserDefaultsWhatsNewStore(defaults: .standard), currentVersion: version)
+if tracker.peek().shouldShow {
+    // The app presents its own screen, then:
+    tracker.markSeen()
+}
+```
+
+`peek()` is `.firstInstall` when nothing is stored, `.upgrade` when the numeric version increased, `.downgrade` when it decreased, and `.sameVersion` otherwise. `1.2` and `1.2.0` are the same version. Only `.upgrade` has `shouldShow == true`. `markSeen()` on a fresh install records the version so the next launch is not an upgrade.
+
+`WhatsNewView` is a system list of `WhatsNewItem` values the app supplies. Pass `title` and `dismissTitle` to replace the plain labels.
+
+## KraigFeedback
+
+No sign-in. The report is the message (emails and key-like secrets stripped per line), the redacted `recentEntries`, and the app id, version, build, system version, hardware model, and channel. The model is the machine identifier, not the device name. TestFlight is a sandbox receipt, or a debug build. Otherwise the channel is production.
+
+```swift
+let sender = FeedbackSender(
+    log: log,
+    transport: CallableFeedbackTransport(),
+    store: UserDefaultsFeedbackStore(),
+    device: FeedbackContext.deviceInfo()
+)
+let view = FeedbackFormView(sender: sender, title: title, messagePrompt: prompt, sendTitle: send)
+let result = await sender.submit()
+```
+
+`CallableFeedbackTransport` calls `feedbackToGithub`. If Firebase is not configured, or the function is not deployed, `submit()` returns `.notConfigured` or `.unavailable` and leaves the draft in place. The view's labels are parameters.
+
+A client limit (30 seconds, 8 per day) runs before the request. The function rate-limits again. Logs use category `feedback` and do not include the message.
+
+The function, its tests, and the deploy steps are in `functions/feedback-to-github/README.md`. Deploying it and creating `GITHUB_FEEDBACK_TOKEN` are not part of this package.
+
 ## Tests
 
-GitHub Actions runs `scripts/ios-simulator-tests.sh` on a `macos-15` runner and selects the newest Xcode 26 installed on that image. macOS 26 runners were being cancelled before a machine was assigned. The script builds for an available iPhone simulator and runs the test schemes, including a Swift 5 language-mode target that imports the public API.
+GitHub Actions runs `scripts/ios-simulator-tests.sh` on a `macos-15` runner and selects the newest Xcode 26 installed on that image. macOS 26 runners were being cancelled before a machine was assigned. The script builds for an available iPhone simulator and runs the test schemes, including a Swift 5 language-mode target that imports every product's public API.
+
+A second job runs the feedback function tests on `ubuntu-latest` with Node 22.
 
 On a Mac:
 
 ```bash
 bash scripts/ios-simulator-tests.sh
+```
+
+The function tests, from `functions/feedback-to-github`:
+
+```bash
+npm ci
+npm test
+npm run typecheck
 ```
