@@ -159,10 +159,13 @@ enum ShareEventLog {
 
     static func sanitizedActivity(_ raw: String?) -> String {
         guard let raw else { return "unknown" }
-        let allowed = raw.filter { character in
-            character.isLetter || character.isNumber || character == "." || character == "-" || character == "_"
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 80 else { return "unknown" }
+        // Keep a reverse-DNS activity identifier. Anything else, including an address
+        // or a token, is dropped whole so filtering cannot leave a readable fragment.
+        let isIdentifier = trimmed.unicodeScalars.allSatisfy { scalar in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
         }
-        if allowed.isEmpty || allowed.count > 80 { return "unknown" }
-        return allowed
+        return isIdentifier ? trimmed : "unknown"
     }
 }

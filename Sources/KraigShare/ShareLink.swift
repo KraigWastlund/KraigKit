@@ -121,8 +121,14 @@ public struct ShareLinkBuilder: Sendable, Equatable {
     }
 
     static func sanitizedHost(_ raw: String) -> String? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        // Userinfo and email-shaped values are not hosts. Reject them before a colon
+        // split, which would otherwise keep the username (`user:pass@host` -> `user`).
+        if trimmed.contains("@") || trimmed.contains(where: \.isWhitespace) {
+            return nil
+        }
+        var value = trimmed
         if value.contains("://") {
             guard let host = URL(string: value)?.host, !host.isEmpty else { return nil }
             value = host
@@ -133,8 +139,13 @@ public struct ShareLinkBuilder: Sendable, Equatable {
         if let colon = value.firstIndex(of: ":") {
             value = String(value[..<colon])
         }
-        if value.isEmpty || value.contains("@") || value.contains(" ") { return nil }
-        return value.lowercased()
+        let host = value.lowercased()
+        guard !host.isEmpty else { return nil }
+        let isName = host.unicodeScalars.allSatisfy { scalar in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-"
+        }
+        guard isName, !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else { return nil }
+        return host
     }
 
     static func numericAppStoreID(_ raw: String) -> String? {

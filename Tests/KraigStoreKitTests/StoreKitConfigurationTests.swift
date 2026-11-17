@@ -27,27 +27,36 @@ final class StoreKitConfigurationTests: XCTestCase {
     func testStoreKitConfigurationSimulatesARedeemedEntitlement() async throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "KraigKitTest", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
-        session.disableDialogs = true
         session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
 
-        let transaction = try await session.buyProduct(identifier: productID)
-
+        // Buy through StoreKit 2. `SKTestSession.buyProduct` is an off-device purchase,
+        // and Xcode 26 throws when that path does not return a transaction JWS.
         let backend = StoreKitBackend()
-        var entitled = await backend.currentEntitlements()
-        if !entitled.contains(productID) {
-            try await Task.sleep(nanoseconds: 300_000_000)
-            entitled = await backend.currentEntitlements()
-        }
+        let loaded = try await backend.products(for: [productID])
+        XCTAssertEqual(loaded.map(\.id), [productID])
+        let bought = try await backend.purchase(productID)
+        XCTAssertEqual(bought, .purchased(productID: productID))
+
+        let entitled = await waitUntil(entitled: true, backend: backend)
         XCTAssertTrue(entitled.contains(productID))
 
+        let latest = try XCTUnwrap(await Transaction.latest(for: productID))
+        let transaction = try StoreVerification.verified(latest)
         try session.refundTransaction(identifier: UInt(transaction.id))
-        var afterRefund = await backend.currentEntitlements()
-        if afterRefund.contains(productID) {
-            try await Task.sleep(nanoseconds: 300_000_000)
-            afterRefund = await backend.currentEntitlements()
-        }
+
+        let afterRefund = await waitUntil(entitled: false, backend: backend)
         XCTAssertFalse(afterRefund.contains(productID))
+    }
+
+    private func waitUntil(entitled: Bool, backend: StoreKitBackend) async -> Set<String> {
+        let deadline = Date().addingTimeInterval(2)
+        var ids = await backend.currentEntitlements()
+        while Date() < deadline, ids.contains(productID) != entitled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            ids = await backend.currentEntitlements()
+        }
+        return ids
     }
 }
