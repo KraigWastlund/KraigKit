@@ -18,7 +18,7 @@ final class FeedbackSenderTests: XCTestCase {
         let sender = makeSender(log: log, transport: transport, store: store)
 
         let sent = await sender.submit()
-        XCTAssertEqual(sent, .success(()))
+        assertSubmit(sent, equals: .success(()))
         XCTAssertEqual(sender.draft, "")
         XCTAssertEqual(store.draft, "")
         XCTAssertEqual(sender.status, .sent)
@@ -40,7 +40,7 @@ final class FeedbackSenderTests: XCTestCase {
         sender.updateDraft("Still stuck")
         transport.result = .failure(.unavailable)
         let failed = await sender.submit()
-        XCTAssertEqual(failed, .failure(.unavailable))
+        assertSubmit(failed, equals: .failure(.unavailable))
         XCTAssertEqual(sender.draft, "Still stuck")
         XCTAssertEqual(store.draft, "Still stuck")
         XCTAssertEqual(sender.status, .failed(.unavailable))
@@ -52,13 +52,13 @@ final class FeedbackSenderTests: XCTestCase {
         let store = MemoryFeedbackStore(draft: "Hello there")
         let sender = makeSender(transport: transport, store: store)
         let result = await sender.submit()
-        XCTAssertEqual(result, .failure(.notConfigured))
+        assertSubmit(result, equals: .failure(.notConfigured))
         XCTAssertEqual(sender.draft, "Hello there")
         XCTAssertEqual(sender.status, .failed(.notConfigured))
 
         sender.updateDraft("   ")
         let empty = await sender.submit()
-        XCTAssertEqual(empty, .failure(.emptyMessage))
+        assertSubmit(empty, equals: .failure(.emptyMessage))
         XCTAssertEqual(sender.draft, "   ")
     }
 
@@ -150,6 +150,24 @@ final class FeedbackSenderTests: XCTestCase {
             rateLimit: rateLimit,
             now: now
         )
+    }
+}
+
+private func assertSubmit(
+    _ result: Result<Void, FeedbackError>,
+    equals expected: Result<Void, FeedbackError>,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    switch (result, expected) {
+    case (.success, .success):
+        return
+    case (.failure(let actual), .failure(let wanted)):
+        XCTAssertEqual(actual, wanted, file: file, line: line)
+    case (.success, .failure(let wanted)):
+        XCTFail("expected \(wanted)", file: file, line: line)
+    case (.failure(let actual), .success):
+        XCTFail("expected success, got \(actual)", file: file, line: line)
     }
 }
 

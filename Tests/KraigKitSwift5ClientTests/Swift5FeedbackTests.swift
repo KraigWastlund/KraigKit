@@ -29,7 +29,7 @@ final class Swift5FeedbackTests: XCTestCase {
             rateLimit: FeedbackRateLimit(minimumInterval: 0, maximumPerWindow: 5, window: 60)
         )
         let sent = await sender.submit()
-        XCTAssertEqual(sent, .success(()))
+        assertSubmit(sent, equals: .success(()))
         XCTAssertEqual(sender.draft, "")
         XCTAssertEqual(transport.payloads.first?.report.logs.first?.message, "saved")
         XCTAssertEqual(transport.payloads.first?.report.device.channel, .production)
@@ -38,10 +38,28 @@ final class Swift5FeedbackTests: XCTestCase {
         sender.updateDraft("Still here")
         transport.error = .unavailable
         let failed = await sender.submit()
-        XCTAssertEqual(failed, .failure(.unavailable))
+        assertSubmit(failed, equals: .failure(.unavailable))
         XCTAssertEqual(sender.draft, "Still here")
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.unavailable)), "Not sent. Try again.")
         _ = FeedbackFormView(sender: sender)
+    }
+}
+
+private func assertSubmit(
+    _ result: Result<Void, FeedbackError>,
+    equals expected: Result<Void, FeedbackError>,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    switch (result, expected) {
+    case (.success, .success):
+        return
+    case (.failure(let actual), .failure(let wanted)):
+        XCTAssertEqual(actual, wanted, file: file, line: line)
+    case (.success, .failure(let wanted)):
+        XCTFail("expected \(wanted)", file: file, line: line)
+    case (.failure(let actual), .success):
+        XCTFail("expected success, got \(actual)", file: file, line: line)
     }
 }
 
