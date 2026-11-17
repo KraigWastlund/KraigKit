@@ -13,6 +13,7 @@ concurrency:
 jobs:
   ios-simulator:
     name: iOS Simulator
+    # macos-26 ships Xcode 26, which can parse firebase-ios-sdk's tools 6.2 manifest.
     runs-on: macos-26
     timeout-minutes: 60
     steps:
