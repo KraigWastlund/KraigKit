@@ -254,51 +254,43 @@ final class StoriesShareActivity: UIActivity {
         super.init()
     }
 
-    nonisolated override var activityTitle: String? {
-        MainActor.assumeIsolated { title }
+    override var activityTitle: String? { title }
+
+    override var activityType: UIActivity.ActivityType? {
+        UIActivity.ActivityType(service.activityType)
     }
 
-    nonisolated override var activityType: UIActivity.ActivityType? {
-        MainActor.assumeIsolated { UIActivity.ActivityType(service.activityType) }
-    }
-
-    nonisolated override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
-        MainActor.assumeIsolated {
-            let installed = Self.canOpen(service.probe)
-            switch service {
-            case .instagram:
-                return ShareActivityAvailability.offersInstagramStories(facebookAppID: facebookAppID, canOpenStories: installed)
-            case .facebook:
-                return ShareActivityAvailability.offersFacebookStories(facebookAppID: facebookAppID, canOpenStories: installed)
-            }
+    override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
+        let installed = Self.canOpen(service.probe)
+        switch service {
+        case .instagram:
+            return ShareActivityAvailability.offersInstagramStories(facebookAppID: facebookAppID, canOpenStories: installed)
+        case .facebook:
+            return ShareActivityAvailability.offersFacebookStories(facebookAppID: facebookAppID, canOpenStories: installed)
         }
     }
 
-    nonisolated override func perform() {
-        MainActor.assumeIsolated {
-            var item: [String: Any] = [:]
-            if let videoURL = video(), let data = try? Data(contentsOf: videoURL), data.count <= 20_000_000 {
-                item[service.videoKey] = data
-            } else if let data = background() {
-                item[service.imageKey] = ShareImageEncoding.pngDataByEmbeddingAltText(in: data, altText: altText)
-            }
-            if let link = link() {
-                item[service.linkKey] = link.absoluteString
-            }
-            guard !item.isEmpty,
-                  let appID = facebookAppID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                  let url = URL(string: "\(service.scheme)://share?source_application=\(appID)") else {
-                activityDidFinish(false)
-                return
-            }
-            UIPasteboard.general.setItems([item], options: [
-                .expirationDate: Date().addingTimeInterval(5 * 60),
-            ])
-            UIApplication.shared.open(url) { accepted in
-                MainActor.assumeIsolated {
-                    self.activityDidFinish(accepted)
-                }
-            }
+    override func perform() {
+        var item: [String: Any] = [:]
+        if let videoURL = video(), let data = try? Data(contentsOf: videoURL), data.count <= 20_000_000 {
+            item[service.videoKey] = data
+        } else if let data = background() {
+            item[service.imageKey] = ShareImageEncoding.pngDataByEmbeddingAltText(in: data, altText: altText)
+        }
+        if let link = link() {
+            item[service.linkKey] = link.absoluteString
+        }
+        guard !item.isEmpty,
+              let appID = facebookAppID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(service.scheme)://share?source_application=\(appID)") else {
+            activityDidFinish(false)
+            return
+        }
+        UIPasteboard.general.setItems([item], options: [
+            .expirationDate: Date().addingTimeInterval(5 * 60),
+        ])
+        UIApplication.shared.open(url) { accepted in
+            self.activityDidFinish(accepted)
         }
     }
 
@@ -333,49 +325,41 @@ final class TikTokShareActivity: UIActivity {
         super.init()
     }
 
-    nonisolated override var activityTitle: String? {
-        MainActor.assumeIsolated { title }
+    override var activityTitle: String? { title }
+
+    override var activityType: UIActivity.ActivityType? {
+        UIActivity.ActivityType(ShareRouter.tiktokActivity)
     }
 
-    nonisolated override var activityType: UIActivity.ActivityType? {
-        MainActor.assumeIsolated { UIActivity.ActivityType(ShareRouter.tiktokActivity) }
+    override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
+        let installed = Self.canOpen("tiktok://") || Self.canOpen("snssdk1233://")
+        return ShareActivityAvailability.offersTikTok(canOpenTikTok: installed)
     }
 
-    nonisolated override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
-        MainActor.assumeIsolated {
-            let installed = Self.canOpen("tiktok://") || Self.canOpen("snssdk1233://")
-            return ShareActivityAvailability.offersTikTok(canOpenTikTok: installed)
+    override func perform() {
+        var item: [String: Any] = [:]
+        let line = caption()
+        if !line.isEmpty {
+            item["public.utf8-plain-text"] = line
         }
-    }
-
-    nonisolated override func perform() {
-        MainActor.assumeIsolated {
-            var item: [String: Any] = [:]
-            let line = caption()
-            if !line.isEmpty {
-                item["public.utf8-plain-text"] = line
-            }
-            if let videoURL = video(), let data = try? Data(contentsOf: videoURL), data.count <= 20_000_000 {
-                item["public.mpeg-4"] = data
-            } else if let data = image() {
-                item["public.png"] = ShareImageEncoding.pngDataByEmbeddingAltText(in: data, altText: altText)
-            }
-            if !item.isEmpty {
-                UIPasteboard.general.setItems([item], options: [
-                    .expirationDate: Date().addingTimeInterval(5 * 60),
-                ])
-            }
-            let url = URL(string: "tiktok://").flatMap { UIApplication.shared.canOpenURL($0) ? $0 : nil }
-                ?? URL(string: "snssdk1233://")
-            guard let url else {
-                activityDidFinish(false)
-                return
-            }
-            UIApplication.shared.open(url) { accepted in
-                MainActor.assumeIsolated {
-                    self.activityDidFinish(accepted)
-                }
-            }
+        if let videoURL = video(), let data = try? Data(contentsOf: videoURL), data.count <= 20_000_000 {
+            item["public.mpeg-4"] = data
+        } else if let data = image() {
+            item["public.png"] = ShareImageEncoding.pngDataByEmbeddingAltText(in: data, altText: altText)
+        }
+        if !item.isEmpty {
+            UIPasteboard.general.setItems([item], options: [
+                .expirationDate: Date().addingTimeInterval(5 * 60),
+            ])
+        }
+        let url = URL(string: "tiktok://").flatMap { UIApplication.shared.canOpenURL($0) ? $0 : nil }
+            ?? URL(string: "snssdk1233://")
+        guard let url else {
+            activityDidFinish(false)
+            return
+        }
+        UIApplication.shared.open(url) { accepted in
+            self.activityDidFinish(accepted)
         }
     }
 
