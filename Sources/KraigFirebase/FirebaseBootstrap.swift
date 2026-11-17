@@ -1,0 +1,79 @@
+import Foundation
+import KraigLogging
+@preconcurrency import FirebaseCore
+
+/// The Firebase calls ``FirebaseBootstrap`` needs. Tests pass a stand-in.
+/// The live client is internal and is the one that calls `FirebaseApp.configure()`.
+@MainActor
+public protocol FirebaseConfiguring: AnyObject {
+    var isConfigured: Bool { get }
+    func configure()
+}
+
+@MainActor
+final class LiveFirebaseConfiguring: FirebaseConfiguring {
+    var isConfigured: Bool {
+        FirebaseApp.app() != nil
+    }
+
+    func configure() {
+        FirebaseApp.configure()
+    }
+}
+
+/// Configures Firebase when `GoogleService-Info.plist` is in the bundle, and never twice.
+///
+/// The app installs its App Check provider factory in `installAppCheckProvider`. This type
+/// does not choose a provider. The closure runs only on the path that is about to configure,
+/// and it runs before `FirebaseApp.configure()`.
+///
+/// Apply the Crashlytics collection policy before calling this. `KraigCrashlytics` does not configure Firebase.
+@MainActor
+public enum FirebaseBootstrap {
+    public static let plistResourceName = "GoogleService-Info"
+
+    /// True when `GoogleService-Info.plist` is in `bundle`. The plist is not opened and nothing in it is logged.
+    public static func hasConfiguration(bundle: Bundle = .main) -> Bool {
+        bundle.url(forResource: plistResourceName, withExtension: "plist") != nil
+    }
+
+    /// Configures Firebase for `bundle` when the plist is present and Firebase is not already configured.
+    /// Returns true when Firebase is configured after the call, including when it was already configured.
+    @discardableResult
+    public static func configureIfPossible(
+        bundle: Bundle = .main,
+        installAppCheckProvider: (@MainActor () -> Void)? = nil,
+        log: Log? = nil
+    ) -> Bool {
+        configureIfPossible(
+            hasConfiguration: hasConfiguration(bundle: bundle),
+            client: LiveFirebaseConfiguring(),
+            installAppCheckProvider: installAppCheckProvider,
+            log: log
+        )
+    }
+
+    /// Same decision as the bundle method, with the plist check and the Firebase client injected.
+    /// Tests use this so they do not start a real Firebase app.
+    @discardableResult
+    public static func configureIfPossible(
+        hasConfiguration: Bool,
+        client: any FirebaseConfiguring,
+        installAppCheckProvider: (@MainActor () -> Void)? = nil,
+        log: Log? = nil
+    ) -> Bool {
+        if client.isConfigured {
+            log?.info("firebase configure skipped already-configured", category: "firebase")
+            return true
+        }
+        guard hasConfiguration else {
+            log?.info("firebase configure skipped missing-plist", category: "firebase")
+            return false
+        }
+        let installedAppCheck = installAppCheckProvider != nil
+        installAppCheckProvider?()
+        client.configure()
+        log?.info("firebase configured app-check \(installedAppCheck)", category: "firebase")
+        return true
+    }
+}
