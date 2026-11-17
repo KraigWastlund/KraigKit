@@ -42,8 +42,8 @@ final class StoreKitConfigurationTests: XCTestCase {
         let entitled = await waitUntil(entitled: true, backend: backend)
         XCTAssertTrue(entitled.contains(productID))
 
-        let latest = try XCTUnwrap(await Transaction.latest(for: productID))
-        let transaction = try StoreVerification.verified(latest)
+        let latest = await Transaction.latest(for: productID)
+        let transaction = try StoreVerification.verified(try XCTUnwrap(latest))
         try session.refundTransaction(identifier: UInt(transaction.id))
 
         let afterRefund = await waitUntil(entitled: false, backend: backend)
