@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "KraigStoreKit", targets: ["KraigStoreKit"]),
         .library(name: "KraigFirebase", targets: ["KraigFirebase"]),
         .library(name: "KraigShare", targets: ["KraigShare"]),
+        .library(name: "KraigRating", targets: ["KraigRating"]),
     ],
     dependencies: [
         .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "13.1.1"),
@@ -67,6 +68,15 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
+        .target(
+            name: "KraigRating",
+            dependencies: [
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
         .testTarget(
             name: "KraigLoggingTests",
             dependencies: ["KraigLogging"],
@@ -78,6 +88,16 @@ let package = Package(
             name: "KraigCrashlyticsTests",
             dependencies: [
                 "KraigCrashlytics",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigRatingTests",
+            dependencies: [
+                "KraigRating",
                 "KraigLogging",
             ],
             swiftSettings: [
@@ -125,6 +145,7 @@ let package = Package(
                 "KraigStoreKit",
                 "KraigFirebase",
                 "KraigShare",
+                "KraigRating",
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
