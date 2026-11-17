@@ -32,6 +32,8 @@ echo "=== Schemes ==="
 xcodebuild -list > /tmp/kraigkit-xcodebuild-list.txt
 cat /tmp/kraigkit-xcodebuild-list.txt
 
+# Xcode 26 lists product schemes plus <Package>-Package, not one scheme per test target.
+# The package scheme runs every test target, including the Swift 5 client target.
 schemes=$(awk '
   /^[[:space:]]*Schemes:/ { in_s = 1; next }
   in_s && /^[[:space:]]*$/ { exit }
@@ -43,7 +45,19 @@ schemes=$(awk '
 ' /tmp/kraigkit-xcodebuild-list.txt)
 
 if [ -z "$schemes" ]; then
-  echo "No test schemes were listed. See the xcodebuild -list output above." >&2
+  schemes=$(awk '
+    /^[[:space:]]*Schemes:/ { in_s = 1; next }
+    in_s && /^[[:space:]]*$/ { exit }
+    in_s {
+      gsub(/^[[:space:]]+/, "")
+      gsub(/[[:space:]]+$/, "")
+      if ($0 ~ /-Package$/) print
+    }
+  ' /tmp/kraigkit-xcodebuild-list.txt)
+fi
+
+if [ -z "$schemes" ]; then
+  echo "No test or package schemes were listed. See the xcodebuild -list output above." >&2
   exit 1
 fi
 
