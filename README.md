@@ -200,7 +200,7 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 ## Tests
 
-GitHub Actions runs `scripts/ios-simulator-tests.sh` on a `macos-26` runner. That script builds for an available iPhone simulator and runs the test schemes, including a Swift 5 language-mode target that imports the public API.
+GitHub Actions runs `scripts/ios-simulator-tests.sh` on a `macos-15` runner and selects the newest Xcode 26 installed on that image. macOS 26 runners were being cancelled before a machine was assigned. The script builds for an available iPhone simulator and runs the test schemes, including a Swift 5 language-mode target that imports the public API.
 
 On a Mac:
 

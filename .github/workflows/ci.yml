@@ -13,18 +13,44 @@ concurrency:
 jobs:
   ios-simulator:
     name: iOS Simulator
-    # macos-26 ships Xcode 26, which can parse firebase-ios-sdk's tools 6.2 manifest.
-    runs-on: macos-26
+    # macos-26 often sits in the arm64 queue until GitHub cancels the job
+    # ("not acquired by Runner"). A cancelled matrix leg fails the workflow
+    # even if another leg passes, so this job runs on macos-15, which still
+    # has Xcode 26.x. The next step selects the newest 26.x that is installed.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Select Xcode 26
         run: |
-          if [ -d /Applications/Xcode_26.6.app ]; then
-            sudo xcode-select -s /Applications/Xcode_26.6.app
+          set -euo pipefail
+          echo "Installed Xcode apps:"
+          ls -d /Applications/Xcode*.app
+          selected="$(python3 - << 'PY'
+          import os
+          import re
+          candidates = []
+          for name in os.listdir("/Applications"):
+              match = re.fullmatch(r"Xcode_(\d+(?:\.\d+)*)\.app", name)
+              if not match:
+                  continue
+              parts = tuple(int(part) for part in match.group(1).split("."))
+              if parts[0] == 26:
+                  candidates.append((parts, os.path.join("/Applications", name)))
+          if not candidates:
+              raise SystemExit(0)
+          candidates.sort()
+          print(candidates[-1][1])
+          PY
+          )"
+          if [ -z "$selected" ]; then
+            echo "No Xcode 26.x installation found on this image." >&2
+            exit 1
           fi
+          echo "Selecting $selected"
+          sudo xcode-select -s "$selected"
           xcodebuild -version
           swift --version
 

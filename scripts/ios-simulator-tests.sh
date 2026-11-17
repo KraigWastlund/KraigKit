@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds KraigKit for an available iPhone simulator and runs every test scheme.
-# GitHub Actions runs this on macos-26. A Linux checkout cannot compile Apple platforms.
+# GitHub Actions runs this on macos-15 after selecting Xcode 26.
+# A Linux checkout cannot compile Apple platforms.
 
 set -eu
 
