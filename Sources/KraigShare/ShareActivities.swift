@@ -14,6 +14,45 @@ public struct ShareAnchor {
     }
 }
 
+/// Values that can cross `MainActor.assumeIsolated`. `Any` and `LPLinkMetadata` cannot,
+/// so the UIKit objects are built after the hop.
+private enum ActivityItemValue: Sendable {
+    case none
+    case text(String)
+    case url(URL)
+    case png(Data)
+
+    var object: Any? {
+        switch self {
+        case .none:
+            nil
+        case .text(let text):
+            text
+        case .url(let url):
+            url
+        case .png(let data):
+            UIImage(data: data)
+        }
+    }
+}
+
+private struct LinkPreviewParts: Sendable {
+    var url: URL
+    var title: String
+    var png: Data?
+
+    func metadata() -> LPLinkMetadata {
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = url
+        metadata.url = url
+        metadata.title = title
+        if let png, let image = UIImage(data: png) {
+            metadata.imageProvider = NSItemProvider(object: image)
+        }
+        return metadata
+    }
+}
+
 final class ShareSession: @unchecked Sendable {
     private let lock = NSLock()
     private var lastRoute: ShareRoute?
@@ -36,53 +75,55 @@ final class ShareImageItemSource: NSObject, UIActivityItemSource {
     private let payload: SharePayload
     private let config: ShareLinkConfig
     private let session: ShareSession
-    private let placeholder: NSURL?
+    private let placeholder: URL?
 
     init(payload: SharePayload, config: ShareLinkConfig, session: ShareSession) {
         self.payload = payload
         self.config = config
         self.session = session
-        let url = ShareLinkBuilder(config: config).sharedURL(path: payload.path, destination: .other)
-        self.placeholder = url.map { $0 as NSURL }
+        self.placeholder = ShareLinkBuilder(config: config).sharedURL(path: payload.path, destination: .other)
         super.init()
     }
 
     nonisolated func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
-        MainActor.assumeIsolated {
-            if let placeholder { return placeholder }
-            return " "
+        let text: String = MainActor.assumeIsolated {
+            self.placeholder?.absoluteString ?? " "
         }
+        return text
     }
 
     nonisolated func activityViewController(
         _ activityViewController: UIActivityViewController,
         itemForActivityType activityType: UIActivity.ActivityType?
     ) -> Any? {
-        MainActor.assumeIsolated {
-            let built = builtItem(for: activityType?.rawValue)
-            if built.route.format == .verticalClip, let clipURL = built.clipURL {
-                return clipURL
-            }
-            guard built.route.format != .richLink, let data = built.imageData, let image = UIImage(data: data) else {
-                return nil
-            }
-            return image
+        let value: ActivityItemValue = MainActor.assumeIsolated {
+            self.imageItem(for: activityType?.rawValue)
         }
+        return value.object
     }
 
     nonisolated func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
-        MainActor.assumeIsolated {
-            let built = builtItem(for: UIActivity.ActivityType.message.rawValue)
-            guard built.usesLinkMetadata, let url = built.url else { return nil }
-            let metadata = LPLinkMetadata()
-            metadata.originalURL = url
-            metadata.url = url
-            metadata.title = built.title
-            if let data = built.imageData, let image = UIImage(data: data) {
-                metadata.imageProvider = NSItemProvider(object: image)
-            }
-            return metadata
+        let parts: LinkPreviewParts? = MainActor.assumeIsolated {
+            self.linkPreviewParts()
         }
+        return parts?.metadata()
+    }
+
+    private func imageItem(for activityType: String?) -> ActivityItemValue {
+        let built = builtItem(for: activityType)
+        if built.route.format == .verticalClip, let clipURL = built.clipURL {
+            return .url(clipURL)
+        }
+        guard built.route.format != .richLink, let data = built.imageData else {
+            return .none
+        }
+        return .png(data)
+    }
+
+    private func linkPreviewParts() -> LinkPreviewParts? {
+        let built = builtItem(for: UIActivity.ActivityType.message.rawValue)
+        guard built.usesLinkMetadata, let url = built.url else { return nil }
+        return LinkPreviewParts(url: url, title: built.title, png: built.imageData)
     }
 
     private func builtItem(for activityType: String?) -> ShareBuiltItem {
@@ -114,15 +155,23 @@ final class ShareTextItemSource: NSObject, UIActivityItemSource {
         _ activityViewController: UIActivityViewController,
         itemForActivityType activityType: UIActivity.ActivityType?
     ) -> Any? {
-        MainActor.assumeIsolated {
-            let destination = ShareRouter.destination(forActivityType: activityType?.rawValue)
-            let built = ShareItemBuilder.build(payload: payload, config: config, destination: destination)
-            session.setRoute(built.route)
-            if built.route.format == .richLink {
-                return built.url
-            }
-            return built.text
+        let value: ActivityItemValue = MainActor.assumeIsolated {
+            self.textItem(for: activityType?.rawValue)
         }
+        return value.object
+    }
+
+    private func textItem(for activityType: String?) -> ActivityItemValue {
+        let destination = ShareRouter.destination(forActivityType: activityType)
+        let built = ShareItemBuilder.build(payload: payload, config: config, destination: destination)
+        session.setRoute(built.route)
+        if built.route.format == .richLink, let url = built.url {
+            return .url(url)
+        }
+        if let text = built.text {
+            return .text(text)
+        }
+        return .none
     }
 
     nonisolated func activityViewController(
