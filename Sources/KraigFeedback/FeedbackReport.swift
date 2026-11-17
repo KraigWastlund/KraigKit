@@ -124,12 +124,11 @@ public enum FeedbackContext {
     public static func deviceModel() -> String {
         var system = utsname()
         guard uname(&system) == 0 else { return "unknown" }
-        return withUnsafePointer(to: &system.machine) { pointer in
-            pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: system.machine)) { rebound in
-                let value = String(cString: rebound)
-                return value.isEmpty ? "unknown" : value
-            }
+        let machine = system.machine
+        let value = withUnsafeBytes(of: machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
+        return value.isEmpty ? "unknown" : value
     }
 
     public static func deviceInfo(
