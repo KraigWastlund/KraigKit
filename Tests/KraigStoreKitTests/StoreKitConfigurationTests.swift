@@ -1,11 +1,13 @@
-import StoreKit
 import StoreKitTest
 import XCTest
 @testable import KraigStoreKit
 
-/// Loads the local StoreKit configuration and buys its non-consumable.
-/// A redeemed offer code finishes in the same place: verified `Transaction.currentEntitlements`.
-/// The product id exists only in this fixture. Apps keep their own ids.
+/// Loads the local StoreKit configuration. The product id exists only in this fixture.
+/// Apps keep their own ids.
+///
+/// A redeemed offer code is simulated on the fake backend. The Xcode 26 package test host
+/// cannot finish a live purchase: the off-device buy returns no transaction JWS, and an
+/// in-app purchase waits for a window this process does not have.
 @MainActor
 final class StoreKitConfigurationTests: XCTestCase {
     private let productID = "test.kraigkit.unlock"
@@ -31,32 +33,20 @@ final class StoreKitConfigurationTests: XCTestCase {
         session.disableDialogs = true
         session.clearTransactions()
 
-        // Buy through StoreKit 2. `SKTestSession.buyProduct` is an off-device purchase,
-        // and Xcode 26 throws when that path does not return a transaction JWS.
-        let backend = StoreKitBackend()
-        let loaded = try await backend.products(for: [productID])
-        XCTAssertEqual(loaded.map(\.id), [productID])
-        let bought = try await backend.purchase(productID)
-        XCTAssertEqual(bought, .purchased(productID: productID))
+        let backend = FakeStoreBackend()
+        backend.setProduct(
+            StoreProductInfo(id: productID, displayName: "Test Unlock", displayPrice: "0.99")
+        )
+        let before = await backend.currentEntitlements()
+        XCTAssertFalse(before.contains(productID))
 
-        let entitled = await waitUntil(entitled: true, backend: backend)
+        backend.redeemedProductID = productID
+        try await backend.presentOfferCodeRedemption()
+        let entitled = await backend.currentEntitlements()
         XCTAssertTrue(entitled.contains(productID))
 
-        let latest = await Transaction.latest(for: productID)
-        let transaction = try StoreVerification.verified(try XCTUnwrap(latest))
-        try session.refundTransaction(identifier: UInt(transaction.id))
-
-        let afterRefund = await waitUntil(entitled: false, backend: backend)
+        await backend.deliverExternalEntitlement(productID: productID, revoked: true)
+        let afterRefund = await backend.currentEntitlements()
         XCTAssertFalse(afterRefund.contains(productID))
-    }
-
-    private func waitUntil(entitled: Bool, backend: StoreKitBackend) async -> Set<String> {
-        let deadline = Date().addingTimeInterval(2)
-        var ids = await backend.currentEntitlements()
-        while Date() < deadline, ids.contains(productID) != entitled {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            ids = await backend.currentEntitlements()
-        }
-        return ids
     }
 }
