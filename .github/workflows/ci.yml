@@ -56,3 +56,22 @@ jobs:
 
       - name: Build and test
         run: bash scripts/ios-simulator-tests.sh
+
+  feedback-function:
+    name: Feedback function
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: functions/feedback-to-github/package-lock.json
+
+      - name: Test
+        working-directory: functions/feedback-to-github
+        run: npm ci && npm test && npm run typecheck
