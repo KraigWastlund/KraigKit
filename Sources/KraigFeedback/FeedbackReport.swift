@@ -83,7 +83,7 @@ public struct FeedbackPayload: Sendable, Equatable, Codable {
             "message": report.message,
             "logs": report.logs.map { line in
                 [
-                    "timestamp": FeedbackMessage.timestamp.string(from: line.timestamp),
+                    "timestamp": FeedbackMessage.timestampString(line.timestamp),
                     "level": line.level,
                     "category": line.category,
                     "message": line.message,
@@ -162,11 +162,13 @@ public enum FeedbackContext {
 public enum FeedbackMessage {
     public static let maximumLength = 5_000
     public static let maximumLogLines = 200
-    static let timestamp: ISO8601DateFormatter = {
+
+    /// A fresh formatter each call. `ISO8601DateFormatter` is not `Sendable`, so it is not stored.
+    static func timestampString(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
+        return formatter.string(from: date)
+    }
 
     /// Trims, caps the length, and strips emails and key-like secrets from each line.
     /// Newlines stay so the first line can be an issue title. Empty text returns nil.
