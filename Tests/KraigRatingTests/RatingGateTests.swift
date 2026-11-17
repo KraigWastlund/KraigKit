@@ -79,7 +79,7 @@ final class RatingGateTests: XCTestCase {
             significantEventCount: 10,
             eventVersion: "1.0"
         ))
-        let gate = RatingGate(policy: RatingPolicy(significantEventThreshold: 2), store: store, version: "2.0", now: { start })
+        let gate = RatingGate(policy: RatingPolicy(significantEventThreshold: 2), store: store, version: "2.0", now: { self.start })
         XCTAssertEqual(gate.eligibility(), .needsMoreEvents(current: 0, required: 2))
         gate.recordSignificantEvent()
         gate.recordSignificantEvent()
@@ -115,7 +115,7 @@ final class RatingGateTests: XCTestCase {
             policy: RatingPolicy(significantEventThreshold: 3, cooldown: 10, oncePerVersion: true),
             store: store,
             version: "1.0",
-            now: { start },
+            now: { self.start },
             log: log
         )
     }
