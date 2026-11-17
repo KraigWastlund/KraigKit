@@ -32,7 +32,7 @@ final class ShareSession: @unchecked Sendable {
 }
 
 @MainActor
-final class ShareImageItemSource: NSObject, UIActivityItemSource {
+final class ShareImageItemSource: NSObject, @MainActor UIActivityItemSource {
     private let payload: SharePayload
     private let config: ShareLinkConfig
     private let session: ShareSession
@@ -86,7 +86,7 @@ final class ShareImageItemSource: NSObject, UIActivityItemSource {
 }
 
 @MainActor
-final class ShareTextItemSource: NSObject, UIActivityItemSource {
+final class ShareTextItemSource: NSObject, @MainActor UIActivityItemSource {
     private let payload: SharePayload
     private let config: ShareLinkConfig
     private let session: ShareSession
