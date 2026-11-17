@@ -1,0 +1,67 @@
+// swift-tools-version: 6.0
+
+import PackageDescription
+
+// Kit targets compile in Swift 6 language mode and stay importable from Swift 5 apps.
+// The Swift 5 test target is the check that the public API does not require Swift 6.
+// firebase-ios-sdk 13.1.1 declares tools 6.2. This manifest stays on 6.0; resolving
+// that dependency needs a SwiftPM that understands tools 6.2 (Xcode 26 on CI).
+let package = Package(
+    name: "KraigKit",
+    platforms: [
+        .iOS(.v17),
+        .macOS(.v14),
+    ],
+    products: [
+        .library(name: "KraigLogging", targets: ["KraigLogging"]),
+        .library(name: "KraigCrashlytics", targets: ["KraigCrashlytics"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "13.1.1"),
+    ],
+    targets: [
+        .target(
+            name: "KraigLogging",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigCrashlytics",
+            dependencies: [
+                "KraigLogging",
+                .product(name: "FirebaseCrashlytics", package: "firebase-ios-sdk"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigLoggingTests",
+            dependencies: ["KraigLogging"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigCrashlyticsTests",
+            dependencies: [
+                "KraigCrashlytics",
+                "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigKitSwift5ClientTests",
+            dependencies: [
+                "KraigLogging",
+                "KraigCrashlytics",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v5),
+            ]
+        ),
+    ]
+)
