@@ -92,7 +92,7 @@ final class ShareLinkTests: XCTestCase {
             String(repeating: "a", count: 40)
         )
         let long = ShareCampaign.perDestination(prefix: String(repeating: "b", count: 50)).token(for: .instagramStories)
-        XCTAssertEqual(long, String(repeating: "b", count: 21) + "-instagram-stories")
+        XCTAssertEqual(long, String(repeating: "b", count: 22) + "-instagram-stories")
         XCTAssertEqual(long.count, 40)
     }
 
