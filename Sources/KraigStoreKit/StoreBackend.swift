@@ -26,10 +26,32 @@ public protocol StoreBackend: AnyObject {
     /// Calls `onChange` when a transaction arrives outside `purchase` (Ask to Buy approval,
     /// a refund, a purchase on another device, or a redeemed offer code).
     /// The returned task runs until cancelled. Cancel it when the store goes away.
+    @available(*, deprecated, message: "Use observeTransactions(_:) that receives a StoreTransactionUpdate.")
     func observeTransactions(_ onChange: @escaping @MainActor () async -> Void) -> Task<Void, Never>?
+
+    /// Same updates as the closure with no arguments, plus the product, transaction, and whether it was revoked or expired.
+    /// Unverified transactions are not passed here. They go to ``setUnverifiedHandler(_:)``.
+    func observeTransactions(_ onUpdate: @escaping @MainActor (StoreTransactionUpdate) async -> Void) -> Task<Void, Never>?
+
+    /// Receives transactions StoreKit could not verify. The handler may record a non-fatal.
+    /// The kit does not talk to Crashlytics.
+    func setUnverifiedHandler(_ handler: @escaping @Sendable (UnverifiedTransactionEvent) -> Void)
 
     /// Presents Apple's offer-code sheet. Success means the sheet was presented, not that a
     /// code was redeemed. Redemptions arrive through ``observeTransactions(_:)`` and
     /// ``currentEntitlements()``.
     func presentOfferCodeRedemption() async throws
+}
+
+extension StoreBackend {
+    public func observeTransactions(
+        _ onUpdate: @escaping @MainActor (StoreTransactionUpdate) async -> Void
+    ) -> Task<Void, Never>? {
+        _ = onUpdate
+        return nil
+    }
+
+    public func setUnverifiedHandler(_ handler: @escaping @Sendable (UnverifiedTransactionEvent) -> Void) {
+        _ = handler
+    }
 }

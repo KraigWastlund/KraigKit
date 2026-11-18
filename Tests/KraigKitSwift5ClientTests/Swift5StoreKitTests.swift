@@ -1,5 +1,6 @@
 import KraigLogging
 import KraigStoreKit
+import StoreKit
 import XCTest
 
 /// Swift 5 call sites for the store. Product ids here are test fixtures, not an app catalog.
@@ -43,7 +44,11 @@ final class Swift5StoreKitTests: XCTestCase {
         owned = await backend.currentEntitlements()
         XCTAssertFalse(owned.contains("test.client.revoked"))
 
-        let task = await backend.observeTransactions { }
+        let task = await backend.observeTransactions { (_: StoreTransactionUpdate) in }
+        let legacy = await backend.observeTransactions { }
+        legacy?.cancel()
+        await backend.setUnverifiedHandler { _ in }
+        await backend.deliverUnverified(productID: "test.client.unverified", transactionID: 3, verificationError: .revokedCertificate)
         await backend.deliverExternalEntitlement(productID: "test.client.external")
         owned = await backend.currentEntitlements()
         XCTAssertTrue(owned.contains("test.client.external"))

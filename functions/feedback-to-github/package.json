@@ -2,12 +2,14 @@
   "name": "feedback-to-github",
   "private": true,
   "type": "module",
+  "main": "lib/index.js",
   "engines": {
     "node": "22"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "dependencies": {
     "firebase-admin": "^13.6.0",

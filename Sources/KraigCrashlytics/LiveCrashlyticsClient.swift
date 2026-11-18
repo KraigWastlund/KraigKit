@@ -1,8 +1,13 @@
 import Foundation
+@preconcurrency import FirebaseCore
 @preconcurrency import FirebaseCrashlytics
 
 /// Talks to `FirebaseCrashlytics`. The app still calls `FirebaseApp.configure()`.
 struct LiveCrashlyticsClient: CrashlyticsRecording {
+    var acceptsCollectionChanges: Bool {
+        FirebaseApp.app() != nil
+    }
+
     func log(_ message: String) {
         Crashlytics.crashlytics().log(message)
     }

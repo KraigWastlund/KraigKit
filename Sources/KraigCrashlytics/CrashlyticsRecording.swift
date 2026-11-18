@@ -32,4 +32,10 @@ public protocol CrashlyticsRecording: Sendable {
     func setUserID(_ userID: String?)
     func setCustomValue(_ value: CrashlyticsValue?, forKey key: String)
     func setCollectionEnabled(_ enabled: Bool)
+    /// False until `FirebaseApp.configure()` has run. A collection change before that is dropped by Crashlytics.
+    var acceptsCollectionChanges: Bool { get }
+}
+
+extension CrashlyticsRecording {
+    public var acceptsCollectionChanges: Bool { true }
 }

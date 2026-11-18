@@ -5,9 +5,9 @@ import Foundation
 /// Collection is off for a Debug build, a test process, or an app opt-out.
 /// The app passes the opt-out; the kit does not read user defaults.
 public enum CrashlyticsCollection {
-    /// Info.plist key. Set it to false so the first launch does not send a report
-    /// before ``CrashlyticsSink/applyCollectionPolicy(userOptOut:isDebug:isRunningTests:)`` runs.
-    /// Firebase applies `setCrashlyticsCollectionEnabled` on the next launch.
+    /// Info.plist key. Set it to false so the first launch does not send a report.
+    /// Call ``CrashlyticsSink/applyCollectionPolicy(userOptOut:isDebug:isRunningTests:log:)``
+    /// after `FirebaseApp.configure()`. Firebase applies `setCrashlyticsCollectionEnabled` on the next launch.
     public static let infoPlistKey = "FirebaseCrashlyticsCollectionEnabled"
 
     /// True when this package was compiled with `DEBUG`, which Xcode does for a Debug app build.

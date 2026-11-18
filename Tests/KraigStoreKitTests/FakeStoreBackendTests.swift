@@ -1,4 +1,5 @@
 import KraigLogging
+import StoreKit
 import XCTest
 @testable import KraigStoreKit
 
@@ -132,11 +133,113 @@ final class FakeStoreBackendTests: XCTestCase {
         }
     }
 
+    func testScriptedPurchaseAppliesOnlyToTheNextPurchase() async throws {
+        let backend = FakeStoreBackend()
+        let id = "test.kraigkit.once"
+        backend.setProduct(StoreProductInfo(id: id, displayName: "Once", displayPrice: "$1"))
+        backend.setPurchaseResult(.success(.pending), for: id)
+
+        let first = try await backend.purchase(id)
+        XCTAssertEqual(first, .pending)
+        let ownedWhilePending = await backend.currentEntitlements()
+        XCTAssertFalse(ownedWhilePending.contains(id))
+
+        let second = try await backend.purchase(id)
+        XCTAssertEqual(second, .purchased(productID: id))
+        let owned = await backend.currentEntitlements()
+        XCTAssertTrue(owned.contains(id))
+    }
+
+    func testUnverifiedEventIsLoggedAndKeptOutOfEntitlements() async {
+        let log = Log(subsystem: "test.store", minimumLevel: .info)
+        let backend = FakeStoreBackend(log: log)
+        let box = UnverifiedBox()
+        backend.setUnverifiedHandler { event in
+            box.store(event)
+        }
+        let id = "test.kraigkit.unverified"
+        backend.setProduct(StoreProductInfo(id: id, displayName: "Bad", displayPrice: "$1"))
+
+        backend.deliverUnverified(productID: id, transactionID: 42, verificationError: .invalidSignature)
+
+        let event = box.event
+        XCTAssertEqual(event?.productID, id)
+        XCTAssertEqual(event?.transactionID, 42)
+        XCTAssertEqual(event?.verificationError, .invalidSignature)
+        let owned = await backend.currentEntitlements()
+        XCTAssertFalse(owned.contains(id))
+        let line = log.recentEntries.map(\.message).joined(separator: "\n")
+        XCTAssertTrue(line.contains("store unverified product \(id) error invalidSignature"))
+        XCTAssertFalse(line.contains("eyJ"))
+        XCTAssertFalse(line.lowercased().contains("jws"))
+    }
+
+    func testTransactionUpdateCarriesRevocationAndExpiry() async {
+        let backend = FakeStoreBackend()
+        let box = UpdateBox()
+        let task = backend.observeTransactions { update in
+            await box.store(update)
+        }
+        defer { task?.cancel() }
+
+        await backend.deliverExternalEntitlement(
+            productID: "test.kraigkit.sub",
+            transactionID: 7,
+            revoked: true,
+            expired: true
+        )
+        let update = await box.update
+        XCTAssertEqual(update?.productID, "test.kraigkit.sub")
+        XCTAssertEqual(update?.transactionID, 7)
+        XCTAssertEqual(update?.revoked, true)
+        XCTAssertEqual(update?.expired, true)
+        let owned = await backend.currentEntitlements()
+        XCTAssertFalse(owned.contains("test.kraigkit.sub"))
+    }
+
+    func testThrownUserCancellationMapsToCancelled() {
+        XCTAssertTrue(StoreVerification.isUserCancelled(StoreKitError.userCancelled))
+        XCTAssertFalse(StoreVerification.isUserCancelled(StoreError.failedVerification))
+        XCTAssertFalse(StoreVerification.isUserCancelled(URLError(.cancelled)))
+        XCTAssertFalse(StoreVerification.isExpired(expirationDate: nil, now: Date()))
+        XCTAssertTrue(
+            StoreVerification.isExpired(
+                expirationDate: Date(timeIntervalSince1970: 10),
+                now: Date(timeIntervalSince1970: 11)
+            )
+        )
+    }
+
     func testActiveEntitlementIgnoresRevocationDate() {
         XCTAssertTrue(StoreVerification.isActiveEntitlement(revocationDate: nil))
         XCTAssertFalse(StoreVerification.isActiveEntitlement(revocationDate: Date(timeIntervalSince1970: 10)))
         XCTAssertTrue(StoreVerification.isOffline(URLError(.notConnectedToInternet)))
         XCTAssertFalse(StoreVerification.isOffline(StoreError.unknownProduct))
+    }
+}
+
+private final class UnverifiedBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: UnverifiedTransactionEvent?
+
+    func store(_ event: UnverifiedTransactionEvent) {
+        lock.lock()
+        stored = event
+        lock.unlock()
+    }
+
+    var event: UnverifiedTransactionEvent? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+}
+
+private actor UpdateBox {
+    var update: StoreTransactionUpdate?
+
+    func store(_ update: StoreTransactionUpdate) {
+        self.update = update
     }
 }
 

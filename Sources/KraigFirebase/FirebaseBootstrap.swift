@@ -27,7 +27,7 @@ final class LiveFirebaseConfiguring: FirebaseConfiguring {
 /// does not choose a provider. The closure runs only on the path that is about to configure,
 /// and it runs before `FirebaseApp.configure()`.
 ///
-/// Apply the Crashlytics collection policy before calling this. `KraigCrashlytics` does not configure Firebase.
+/// Apply the Crashlytics collection policy after this returns. A policy set earlier is held until Firebase is configured.
 @MainActor
 public enum FirebaseBootstrap {
     public static let plistResourceName = "GoogleService-Info"
@@ -64,6 +64,7 @@ public enum FirebaseBootstrap {
     ) -> Bool {
         if client.isConfigured {
             log?.info("firebase configure skipped already-configured", category: "firebase")
+            FirebaseConfiguredHook.notify()
             return true
         }
         guard hasConfiguration else {
@@ -73,6 +74,7 @@ public enum FirebaseBootstrap {
         let installedAppCheck = installAppCheckProvider != nil
         installAppCheckProvider?()
         client.configure()
+        FirebaseConfiguredHook.notify()
         log?.info("firebase configured app-check \(installedAppCheck)", category: "firebase")
         return true
     }

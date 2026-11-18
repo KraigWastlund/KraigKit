@@ -8,18 +8,30 @@ import UIKit
 /// StoreKit 2 backend. Product ids belong to the app.
 ///
 /// Verified transactions are finished. Current entitlements ignore revoked transactions.
-/// Offer-code redemptions are not returned by the sheet. They arrive on `Transaction.updates`
-/// and are finished here, then the observer asks the app to re-read entitlements.
-/// Restore calls `AppStore.sync()`, which includes codes redeemed earlier.
+/// Unverified transactions are omitted from entitlements, logged with the product id and
+/// verification error, and delivered to ``setUnverifiedHandler(_:)``. The JWS and receipt
+/// are not logged. Offer-code redemptions are not returned by the sheet. They arrive on
+/// `Transaction.updates` and are finished here. Restore calls `AppStore.sync()`.
 @MainActor
 public final class StoreKitBackend: StoreBackend {
     private var loaded: [String: Product] = [:]
     private let log: Log?
+    private var unverifiedHandler: @Sendable (UnverifiedTransactionEvent) -> Void
 
-    /// - Parameter log: Receives outcome words only (purchased, pending, cancelled, offline, failed).
-    ///   Product ids, receipts, and transaction identifiers are not written.
-    public init(log: Log? = nil) {
+    /// - Parameters:
+    ///   - log: Outcome lines, plus unverified product ids and verification errors.
+    ///     Receipts, JWS payloads, and transaction identifiers are not written.
+    ///   - onUnverified: Called when StoreKit cannot verify a transaction. The app may record a non-fatal.
+    public init(
+        log: Log? = nil,
+        onUnverified: @escaping @Sendable (UnverifiedTransactionEvent) -> Void = { _ in }
+    ) {
         self.log = log
+        self.unverifiedHandler = onUnverified
+    }
+
+    public func setUnverifiedHandler(_ handler: @escaping @Sendable (UnverifiedTransactionEvent) -> Void) {
+        unverifiedHandler = handler
     }
 
     public func products(for ids: [String]) async throws -> [StoreProductInfo] {
@@ -43,14 +55,23 @@ public final class StoreKitBackend: StoreBackend {
         do {
             result = try await product.purchase()
         } catch {
+            if StoreVerification.isUserCancelled(error) {
+                log?.info("store purchase cancelled", category: "store")
+                return .cancelled
+            }
             throw Self.mapped(error, log: log, offline: "store purchase offline", failed: "store purchase failed")
         }
         switch result {
         case .success(let verification):
-            let transaction = try StoreVerification.verified(verification)
-            await transaction.finish()
-            log?.info("store purchase purchased", category: "store")
-            return .purchased(productID: transaction.productID)
+            switch verification {
+            case .verified(let transaction):
+                await transaction.finish()
+                log?.info("store purchase purchased", category: "store")
+                return .purchased(productID: transaction.productID)
+            case .unverified(let transaction, let error):
+                reportUnverified(productID: transaction.productID, transactionID: transaction.id, error: error)
+                throw StoreError.failedVerification
+            }
         case .pending:
             log?.info("store purchase pending", category: "store")
             return .pending
@@ -66,9 +87,13 @@ public final class StoreKitBackend: StoreBackend {
     public func currentEntitlements() async -> Set<String> {
         var ids: Set<String> = []
         for await result in Transaction.currentEntitlements {
-            guard let transaction = try? StoreVerification.verified(result) else { continue }
-            guard StoreVerification.isActiveEntitlement(revocationDate: transaction.revocationDate) else { continue }
-            ids.insert(transaction.productID)
+            switch result {
+            case .verified(let transaction):
+                guard StoreVerification.isActiveEntitlement(revocationDate: transaction.revocationDate) else { continue }
+                ids.insert(transaction.productID)
+            case .unverified(let transaction, let error):
+                reportUnverified(productID: transaction.productID, transactionID: transaction.id, error: error)
+            }
         }
         return ids
     }
@@ -82,21 +107,61 @@ public final class StoreKitBackend: StoreBackend {
         }
     }
 
+    @available(*, deprecated, message: "Use observeTransactions(_:) that receives a StoreTransactionUpdate.")
     public func observeTransactions(_ onChange: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
-        let log = self.log
-        return Task { @MainActor in
+        Task { @MainActor in
             for await result in Transaction.updates {
                 if Task.isCancelled { break }
-                if let transaction = try? StoreVerification.verified(result) {
-                    await transaction.finish()
-                    let active = StoreVerification.isActiveEntitlement(revocationDate: transaction.revocationDate)
-                    log?.info("store transaction update active \(active)", category: "store")
-                } else {
-                    log?.info("store transaction update unverified", category: "store")
-                }
+                _ = await self.acceptedUpdate(result)
                 await onChange()
             }
         }
+    }
+
+    public func observeTransactions(
+        _ onUpdate: @escaping @MainActor (StoreTransactionUpdate) async -> Void
+    ) -> Task<Void, Never>? {
+        Task { @MainActor in
+            for await result in Transaction.updates {
+                if Task.isCancelled { break }
+                if let update = await self.acceptedUpdate(result) {
+                    await onUpdate(update)
+                }
+            }
+        }
+    }
+
+    private func acceptedUpdate(_ result: VerificationResult<Transaction>) async -> StoreTransactionUpdate? {
+        switch result {
+        case .verified(let transaction):
+            await transaction.finish()
+            let update = StoreTransactionUpdate(
+                productID: transaction.productID,
+                transactionID: transaction.id,
+                revoked: transaction.revocationDate != nil,
+                expired: StoreVerification.isExpired(expirationDate: transaction.expirationDate, now: Date())
+            )
+            log?.info("store transaction update active \(update.isActive)", category: "store")
+            return update
+        case .unverified(let transaction, let error):
+            reportUnverified(productID: transaction.productID, transactionID: transaction.id, error: error)
+            return nil
+        }
+    }
+
+    private func reportUnverified(
+        productID: String,
+        transactionID: UInt64?,
+        error: VerificationResult<Transaction>.VerificationError
+    ) {
+        log?.error(StoreVerification.unverifiedMessage(productID: productID, error: error), category: "store")
+        unverifiedHandler(
+            UnverifiedTransactionEvent(
+                productID: productID,
+                transactionID: transactionID,
+                verificationError: error
+            )
+        )
     }
 
     public func presentOfferCodeRedemption() async throws {
