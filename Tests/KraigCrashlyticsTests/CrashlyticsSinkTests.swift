@@ -118,6 +118,19 @@ final class CrashlyticsSinkTests: XCTestCase {
         XCTAssertEqual(client.collection, [true, false, false, false, true])
     }
 
+    func testPolicyBeforeConfigureIsDeferredUntilFirebaseIsConfigured() {
+        let client = GatedCrashlytics()
+        let sink = CrashlyticsSink(client: client)
+        let log = Log(subsystem: "test.crashlytics", minimumLevel: .info)
+        sink.applyCollectionPolicy(userOptOut: true, isDebug: false, isRunningTests: false, log: log)
+        XCTAssertEqual(client.collection, [])
+        XCTAssertTrue(log.recentEntries.map(\.message).contains("crashlytics collection policy deferred firebase-not-configured"))
+
+        client.ready = true
+        FirebaseConfiguredHook.notify()
+        XCTAssertEqual(client.collection, [false])
+    }
+
     func testDefaultPolicyDisablesCollectionUnderTests() {
         let client = FakeCrashlytics()
         let sink = CrashlyticsSink(client: client)
@@ -135,6 +148,29 @@ final class CrashlyticsSinkTests: XCTestCase {
             function: "load()",
             line: 12
         )
+    }
+}
+
+private final class GatedCrashlytics: CrashlyticsRecording, @unchecked Sendable {
+    var ready = false
+    var acceptsCollectionChanges: Bool { ready }
+    private let lock = NSLock()
+    private var storedCollection: [Bool] = []
+
+    func log(_ message: String) {}
+    func record(nonFatal: CrashlyticsNonFatal) {}
+    func setUserID(_ userID: String?) {}
+    func setCustomValue(_ value: CrashlyticsValue?, forKey key: String) {}
+    func setCollectionEnabled(_ enabled: Bool) {
+        lock.lock()
+        storedCollection.append(enabled)
+        lock.unlock()
+    }
+
+    var collection: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedCollection
     }
 }
 

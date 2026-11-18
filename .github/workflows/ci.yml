@@ -75,4 +75,4 @@ jobs:
 
       - name: Test
         working-directory: functions/feedback-to-github
-        run: npm ci && npm test && npm run typecheck
+        run: npm ci && npm run build && npm test && npm run typecheck

@@ -85,8 +85,9 @@ enum AppLogging {
     )
 
     static func start(userOptOut: Bool) {
-        // Do this before FirebaseApp.configure(). This package never calls configure.
-        crashlytics.applyCollectionPolicy(userOptOut: userOptOut)
+        // Do this after FirebaseApp.configure(). This package never calls configure.
+        // FirebaseBootstrap.configureIfPossible applies a policy that was requested too early.
+        crashlytics.applyCollectionPolicy(userOptOut: userOptOut, log: log)
     }
 }
 ```
@@ -187,7 +188,7 @@ The ring buffer keeps the newest `recentEntryLimit` lines (default 200; `0` turn
 - the process looks like a unit test, UI test, or Swift Testing run
 - the app passes `userOptOut: true`
 
-Also set `FirebaseCrashlyticsCollectionEnabled` (`CrashlyticsCollection.infoPlistKey`) to `NO` in the app's Info.plist. Firebase applies `setCrashlyticsCollectionEnabled` on the next launch, so the plist value is what keeps the first launch from sending. Call `applyCollectionPolicy` before `FirebaseApp.configure()`.
+Also set `FirebaseCrashlyticsCollectionEnabled` (`CrashlyticsCollection.infoPlistKey`) to `NO` in the app's Info.plist. Firebase applies `setCrashlyticsCollectionEnabled` on the next launch, so the plist value is what keeps the first launch from sending. Call `applyCollectionPolicy` after `FirebaseApp.configure()`. A call before that is logged and held until Firebase is configured. Calling it earlier drops the flag inside Crashlytics.
 
 The app owner updates App Store Connect privacy answers (Crash Data and Diagnostics). This package does not.
 
@@ -203,10 +204,11 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 - `Redacted`
 - `LogRedactor` — `redact(_:)`, `render(_:privacy:)`
 - `LogEntry`, `LoggedError`, `LogSink`
+- `FirebaseConfiguredHook` — `addHandler(_:)`, `notify()`. `FirebaseBootstrap` calls `notify()` after Firebase is configured so a Crashlytics policy requested too early can be applied.
 
 `KraigCrashlytics`
 
-- `CrashlyticsSink` — `init()`, `init(client:minimumBreadcrumbLevel:)`, `log`, `record`, `setUserID(_:)`, `setCustomValue(_:forKey:)`, `setCollectionEnabled(_:)`, `applyCollectionPolicy(userOptOut:isDebug:isRunningTests:)`
+- `CrashlyticsSink` — `init()`, `init(client:minimumBreadcrumbLevel:)`, `log`, `record`, `setUserID(_:)`, `setCustomValue(_:forKey:)`, `setCollectionEnabled(_:)`, `applyCollectionPolicy(userOptOut:isDebug:isRunningTests:log:)`. Call the policy after `FirebaseApp.configure()`.
 - `CrashlyticsRecording` — stand-in for tests. The real client is internal.
 - `CrashlyticsValue`, `CrashlyticsNonFatal`
 - `CrashlyticsCollection` — `shouldEnableCollection(isDebug:isRunningTests:userOptOut:)`, `isDebugBuild`, `isRunningUnderTests`, `infoPlistKey`
@@ -214,7 +216,8 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 `KraigStoreKit`
 
 - `StoreProductInfo`, `StorePurchaseOutcome`, `StoreError`
-- `StoreBackend` — `products(for:)`, `purchase(_:)`, `currentEntitlements()`, `sync()`, `observeTransactions(_:)`, `presentOfferCodeRedemption()`
+- `StoreBackend` — `products(for:)`, `purchase(_:)`, `currentEntitlements()`, `sync()`, `observeTransactions(_:)`, `setUnverifiedHandler(_:)`, `presentOfferCodeRedemption()`
+- `StoreTransactionUpdate`, `UnverifiedTransactionEvent`
 - `StoreKitBackend`, `FakeStoreBackend`
 - `View.offerCodeRedemption(isPresented:backend:onCompletion:)`
 
@@ -261,32 +264,39 @@ The app owns product ids, prices, and the store screen. The kit loads products, 
 let store = StoreKitBackend(log: log)
 let products = try await store.products(for: productIDs)
 let outcome = try await store.purchase(productIDs[0])
-let updates = store.observeTransactions {
+let updates = store.observeTransactions { update in
+    // `update` has the product id, transaction id, and revoked or expired state.
     let owned = await store.currentEntitlements()
     // The app saves `owned`. Revoked transactions are already omitted.
+}
+store.setUnverifiedHandler { event in
+    // Record a non-fatal in the app. The kit does not import Crashlytics here.
+    // `event` has the product id, transaction id when StoreKit decoded one, and the verification error.
 }
 try await store.sync()
 try await store.presentOfferCodeRedemption()
 ```
 
-`purchase` returns `.purchased`, `.pending` (Ask to Buy), or `.cancelled`. It throws `StoreError.unavailable` when the store cannot be reached, `StoreError.unknownProduct` for an id the store does not know, and `StoreError.failedVerification` when the transaction signature does not check out.
+`purchase` returns `.purchased`, `.pending` (Ask to Buy), or `.cancelled`. A thrown `StoreKitError.userCancelled` is also `.cancelled`. `Product.PurchaseError` has no cancellation case, so those errors still throw. It throws `StoreError.unavailable` when the store cannot be reached, `StoreError.unknownProduct` for an id the store does not know, and `StoreError.failedVerification` when the transaction signature does not check out. An unverified purchase or entitlement is omitted from `currentEntitlements()`, logged as `store unverified product <id> error <verification error>`, and passed to `setUnverifiedHandler`. The log line does not include the JWS, the receipt, or the transaction id.
 
 Offer codes use Apple's sheet (`AppStore.presentOfferCodeRedeemSheet`, also available as `offerCodeRedemption(isPresented:backend:)`). The sheet does not return a product id. A redeemed code arrives on `Transaction.updates`, is finished, and then shows up in `currentEntitlements()`. `sync()` restores it later. There is no text field and no bypass code.
 
-`FakeStoreBackend` is the stand-in for tests and previews. Set `redeemedProductID` before presenting the sheet to simulate a redeemed entitlement.
+`FakeStoreBackend` is the stand-in for tests and previews. Set `redeemedProductID` before presenting the sheet to simulate a redeemed entitlement. `setPurchaseResult` applies to the next purchase of that product only, then the default success path returns. `deliverUnverified` exercises the unverified callback. `observeTransactions` can take a `StoreTransactionUpdate`. The closure with no arguments still compiles and is deprecated.
 
-Logs use category `store` and name the outcome only. Product ids are not written.
+Logs use category `store` and name the outcome only, except an unverified transaction, which also includes the product id and the verification error. Receipts and JWS payloads are not written.
 
 To make offer codes, in App Store Connect open the app, then Monetization, then Subscriptions or In-App Purchases, then the product, then Offer Codes. Create a custom code for that product and send the code to a friend. They redeem it in the app's sheet, or in the App Store. The kit does not create codes.
 
 ## KraigFirebase
 
-Call this after the Crashlytics collection policy and before any other Firebase use. Pass the app's App Check factory in the closure. The kit does not choose a provider.
+Call this before any other Firebase use, then apply the Crashlytics collection policy. Pass the app's App Check factory in the closure. That closure still runs before `FirebaseApp.configure()`. The kit does not choose a provider.
 
 ```swift
-crashlytics.applyCollectionPolicy(userOptOut: userOptOut)
 let configured = FirebaseBootstrap.configureIfPossible(log: log) {
     AppCheck.setAppCheckProviderFactory(appCheckFactory)
+}
+if configured {
+    crashlytics.applyCollectionPolicy(userOptOut: userOptOut, log: log)
 }
 ```
 

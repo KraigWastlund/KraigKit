@@ -1,8 +1,8 @@
 # feedback-to-github
 
-Callable Cloud Function that turns a KraigFeedback submission into a GitHub issue. This folder is source and tests only. Do not deploy it from this repository, and do not create a GitHub token here.
+Callable Cloud Function that turns a KraigFeedback submission into a GitHub issue. The function builds to `lib/` and can be deployed with the Firebase CLI. This repository's CI builds and tests it. CI does not deploy it, and it does not create a GitHub token.
 
-The function name is `feedbackToGithub`. KraigFeedback calls that name.
+The function name is `feedbackToGithub`. KraigFeedback calls that name. It runs on Node 22.
 
 ## What it does
 
@@ -14,38 +14,41 @@ The function name is `feedbackToGithub`. KraigFeedback calls that name.
 - The title is the first line of the message. The body has the message, app id, version, build, system version, device model, channel, and the logs inside a collapsed `<details>` block.
 - Emails and token-shaped strings in the message and logs are replaced before the issue is created.
 
-## Secret
+## Secret and parameter
 
-The GitHub token is read only from Firebase Secret Manager, secret name `GITHUB_FEEDBACK_TOKEN`.
+The GitHub token is read only from Firebase Secret Manager, secret name `GITHUB_FEEDBACK_TOKEN`, through `defineSecret`.
 
-Create a fine-grained personal access token with Issues write on the app repositories and nothing else. Store it with:
+`GITHUB_FEEDBACK_REPO` is a `defineString` parameter. It is not a secret. Set it per Firebase project. Do not commit a `.env` file.
+
+Create a fine-grained personal access token with Issues write on the app repositories and nothing else. Store it with the command below. Do not put the token in the app, this repo, a `.env` file, logs, or an issue.
+
+## Build
+
+From `functions/feedback-to-github`:
 
 ```bash
-firebase functions:secrets:set GITHUB_FEEDBACK_TOKEN
+npm ci
+npm run build
 ```
 
-Do not put the token in the app, this repo, a `.env` file, logs, or an issue.
+`npm run build` writes `lib/index.js`. `package.json` `main` is `lib/index.js`.
 
 ## Deploy (Kraig)
 
-These steps are for the app's Firebase project. Lost in Spacey's project is `lost-in-spacey-ktw`. This package does not run them.
-
-1. Install the Firebase CLI and select the app's project.
-2. Create the `feedback`, `testflight`, and `production` labels in the destination GitHub repo. Do not add `claude`.
-3. Set the secret as above.
-4. Set `GITHUB_FEEDBACK_REPO` to the destination repo, for example `KraigWastlund/lost-in-spacey-2026`. Deploy prompts for the parameter when it is unset. A local uncommitted `.env` file in this directory can also hold it:
-
-```text
-GITHUB_FEEDBACK_REPO=owner/repo
-```
-
-5. From this directory, after `npm ci`:
+Run these from the repository root, where `firebase.json` lives. They are not run by CI. Replace `PROJECT_ID` and `OWNER/REPO` with the app's Firebase project and GitHub repo. Lost in Spacey's project is `lost-in-spacey-ktw`. This repo does not select a Firebase project.
 
 ```bash
+firebase use PROJECT_ID
+printf '%s\n' 'GITHUB_FEEDBACK_REPO=OWNER/REPO' > functions/feedback-to-github/.env.PROJECT_ID
+firebase functions:secrets:set GITHUB_FEEDBACK_TOKEN
 firebase deploy --only functions:feedbackToGithub
 ```
 
-6. Turn on App Check enforcement for Cloud Functions in the Firebase console.
+`firebase.json` sets the functions source to `functions/feedback-to-github` and runs `npm run build` before deploy. The callable name stays `feedbackToGithub`.
+
+Create the `feedback`, `testflight`, and `production` labels in the destination GitHub repo before the first submission. Do not add `claude`.
+
+After deploy, turn on App Check enforcement for Cloud Functions in the Firebase console if the function's `enforceAppCheck` option is not enough for that project.
 
 Until that deploy exists, KraigFeedback returns a not-configured or unavailable error and keeps the typed message.
 
@@ -53,6 +56,7 @@ Until that deploy exists, KraigFeedback returns a not-configured or unavailable 
 
 ```bash
 npm ci
+npm run build
 npm test
 npm run typecheck
 ```
