@@ -29,13 +29,21 @@ final class Swift5ShareTests: XCTestCase {
     @MainActor
     func testPayloadFromSwift5() {
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        let file = ShareFile(
+            fileURL: URL(fileURLWithPath: "/tmp/ride.gpx"),
+            typeIdentifier: "com.topografix.gpx",
+            fallbackTypeIdentifier: "public.xml"
+        )
         let payload = SharePayload(
             title: "Sample",
             caption: "Caption",
             path: "/level/1",
             altText: "Sample image",
-            cardImage: { png }
+            cardImage: { png },
+            file: file
         )
+        XCTAssertTrue(ShareRouter.offersFile(for: .messages))
+        XCTAssertFalse(ShareRouter.offersFile(for: .photos))
         let config = ShareLinkConfig(universalLinkHost: "links.example.com", appStoreID: "555")
         let item = ShareItemBuilder.build(payload: payload, config: config, destination: .mail)
         XCTAssertEqual(item.route.format, .cardAndText)

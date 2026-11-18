@@ -230,7 +230,7 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 - `KraigShare.share(image:title:caption:path:altText:verticalImage:verticalClip:anchor:)` and `share(payload:anchor:)`
 - `ShareLinkConfig`, `ShareLinkBuilder`, `ShareDestination`, `ShareRouter`, `ShareRoute`
-- `SharePayload`, `ShareItemBuilder`, `ShareBuiltItem`
+- `SharePayload`, `ShareFile`, `ShareItemBuilder`, `ShareBuiltItem`
 - `ShareExternalApps`, `ShareActivityTitles`, `ShareActivityAvailability`, `ShareAnchor`
 - `ShareImageRendering`, `ShareImageFooter`
 - `View.kraigShareSheet(isPresented:payload:share:)`
@@ -323,7 +323,13 @@ share.share(
     path: "/level/3",
     altText: altText,
     verticalImage: { portraitPNG },
-    verticalClip: { clipURL }
+    verticalClip: { clipURL },
+    file: ShareFile(
+        fileURL: routeFileURL,
+        typeIdentifier: "com.topografix.gpx",
+        fallbackTypeIdentifier: "public.xml",
+        suggestedName: "route.gpx"
+    )
 )
 ```
 
@@ -331,19 +337,24 @@ share.share(
 
 | Destination | Format | How the link travels |
 | --- | --- | --- |
-| Messages | Rich `LPLinkMetadata` bubble with the card image | `ct=share-messages` on the universal link in the metadata |
-| Instagram Stories | 9:16 clip, or the 9:16 still | Link sticker (`contentURL`) and `ct=share-instagram-stories` |
-| Facebook Stories | 9:16 clip, or the 9:16 still | Link sticker and `ct=share-facebook-stories` |
-| TikTok | 9:16 clip, or the 9:16 still | Caption and link copied to the pasteboard, `ct=share-tiktok` |
-| X, Threads, WhatsApp, Mail, Slack | Wide card plus caption | `caption — link`, `ct` named for that destination |
-| Save to Photos, Copy | Full-resolution card | Link copied with the image |
-| Anything else | Wide card plus caption | `caption — link`, `ct=share-other` |
+| Messages | Rich `LPLinkMetadata` bubble with the card image, plus the file when one was passed | `ct=share-messages` on the universal link. The metadata is on the same item that returns that URL. `url` and `originalURL` are the smart link, and `imageProvider` and `iconProvider` are the card |
+| Instagram Stories | 9:16 clip, or the 9:16 still | Link sticker (`contentURL`) and `ct=share-instagram-stories`. A file is omitted |
+| Facebook Stories | 9:16 clip, or the 9:16 still | Link sticker and `ct=share-facebook-stories`. A file is omitted |
+| TikTok | 9:16 clip, or the 9:16 still | Caption and link copied to the pasteboard, `ct=share-tiktok`. A file is omitted |
+| Mail | Wide card, caption, link, and the file when one was passed | `caption — link`, `ct=share-mail` |
+| X, Threads, WhatsApp, Slack | Wide card plus caption | `caption — link`, `ct` named for that destination. A file is omitted |
+| Save to Photos, Copy | Full-resolution card | Link copied with the image. A file is omitted |
+| Anything else | Wide card, caption, and the file when one was passed | `caption — link`, `ct=share-other` |
 
 `ShareImageRendering.pngData(of:size:scale:)` renders a view the app supplies. `ShareImageFooter.addingFooter(to:text:)` draws one caller-supplied line along the bottom. Neither one is a card template.
 
 Stories rows stay hidden until the app passes a Meta app id and that app is installed. The app's Info.plist `LSApplicationQueriesSchemes` needs `instagram-stories`, `facebook-stories`, `tiktok`, and `snssdk1233`. TikTok's row copies the caption and opens TikTok. Putting the clip into TikTok's composer needs TikTok's Share Kit, which is not in this package.
 
-Logs use category `share` and record the destination, the format, and the activity type. Captions, paths, and the provider token are not written.
+`ShareFile` is optional. Pass a file URL and a UTI such as `com.topografix.gpx`. If that type is not registered on the device, the kit uses the fallback (`public.xml` here, or `public.data` when the fallback is also unknown). Messages gets the bubble and the file. Mail gets the file attached with the caption and the link. Stories, TikTok, Photos, Copy, X, WhatsApp, Slack, and Threads get nil for the file item, so the rest of the share still goes out.
+
+Logs use category `share` and record the destination, the format, and the activity type. Captions, paths, file names, file contents, and the provider token are not written.
+
+Check the Messages bubble on a device. The simulator can still fetch a remote preview, so it will not prove that the custom card won. On a device, the bubble should show the card image and the universal-link host, not the App Store's own preview, and the file should sit next to that bubble. Mail should show the file as an attachment along with the caption and the link.
 
 The universal link opens the app only after the domain hosts an `apple-app-site-association` file and a small page that redirects everyone else to the App Store URL, keeping `pt` and `ct`. This package does not host that.
 

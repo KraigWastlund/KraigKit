@@ -1,4 +1,52 @@
 import Foundation
+import UniformTypeIdentifiers
+
+/// A file that rides along with the card and the smart link.
+///
+/// `typeIdentifier` is a UTI such as `com.topografix.gpx`. When the system does not know that
+/// type, the kit uses `fallbackTypeIdentifier` (`public.xml` or `public.data`).
+public struct ShareFile: Sendable, Equatable {
+    public var fileURL: URL
+    public var typeIdentifier: String
+    public var fallbackTypeIdentifier: String
+    public var suggestedName: String?
+
+    public init(
+        fileURL: URL,
+        typeIdentifier: String,
+        fallbackTypeIdentifier: String = "public.data",
+        suggestedName: String? = nil
+    ) {
+        self.fileURL = fileURL
+        self.typeIdentifier = typeIdentifier
+        self.fallbackTypeIdentifier = fallbackTypeIdentifier
+        self.suggestedName = suggestedName
+    }
+
+    /// The UTI passed to the share sheet. An unrecognized primary type uses the fallback, then `public.data`.
+    public var resolvedTypeIdentifier: String {
+        let primary = typeIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !primary.isEmpty, UTType(primary) != nil {
+            return primary
+        }
+        let fallback = fallbackTypeIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !fallback.isEmpty, UTType(fallback) != nil {
+            return fallback
+        }
+        return UTType.data.identifier
+    }
+
+    /// A file name for the item provider. A path is reduced to its last component and is not logged.
+    public var resolvedSuggestedName: String {
+        let requested = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let candidate = requested.isEmpty ? fileURL.lastPathComponent : requested
+        let name = (candidate as NSString).lastPathComponent
+        if name.isEmpty || name == "/" || name == "." || name == ".." {
+            return "attachment"
+        }
+        return name
+    }
+}
 
 public enum ShareMediaKind: String, Sendable, Equatable {
     case none
@@ -55,6 +103,7 @@ public struct SharePayload {
     public var cardImage: () -> Data?
     public var verticalImage: () -> Data?
     public var verticalClip: () -> URL?
+    public var file: ShareFile?
 
     public init(
         title: String,
@@ -63,7 +112,8 @@ public struct SharePayload {
         altText: String = "",
         cardImage: @escaping () -> Data? = { nil },
         verticalImage: @escaping () -> Data? = { nil },
-        verticalClip: @escaping () -> URL? = { nil }
+        verticalClip: @escaping () -> URL? = { nil },
+        file: ShareFile? = nil
     ) {
         self.title = title
         self.caption = caption
@@ -72,6 +122,7 @@ public struct SharePayload {
         self.cardImage = cardImage
         self.verticalImage = verticalImage
         self.verticalClip = verticalClip
+        self.file = file
     }
 }
 

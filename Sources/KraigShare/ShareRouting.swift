@@ -149,6 +149,17 @@ public enum ShareRouter {
             campaignToken: destination.campaignToken
         )
     }
+
+    /// Messages, Mail, and unknown system activities receive the file.
+    /// Stories, TikTok, Photos, Copy, and the caption-card destinations do not.
+    public static func offersFile(for destination: ShareDestination) -> Bool {
+        switch destination {
+        case .messages, .mail, .other:
+            return true
+        case .instagramStories, .facebookStories, .tiktok, .x, .threads, .whatsApp, .slack, .photos, .copy:
+            return false
+        }
+    }
 }
 
 enum ShareEventLog {
