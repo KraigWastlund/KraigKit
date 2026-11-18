@@ -118,6 +118,7 @@ let package = Package(
             dependencies: [
                 "KraigFeedback",
                 "KraigLogging",
+                .product(name: "FirebaseFunctions", package: "firebase-ios-sdk"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),

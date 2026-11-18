@@ -1,5 +1,6 @@
 import KraigFeedback
 import KraigLogging
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -41,7 +42,11 @@ final class Swift5FeedbackTests: XCTestCase {
         assertSubmit(failed, equals: .failure(.unavailable))
         XCTAssertEqual(sender.draft, "Still here")
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.unavailable)), "Not sent. Try again.")
+        XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.appCheck)), "Not sent")
+        XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.invalid)), "Not sent")
+        XCTAssertNil(FeedbackFormStyle.system.tint)
         _ = FeedbackFormView(sender: sender)
+            .feedbackFormStyle(FeedbackFormStyle(tint: Color.accentColor, background: Color.clear))
     }
 }
 

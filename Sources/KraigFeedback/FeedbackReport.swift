@@ -10,7 +10,14 @@ public enum FeedbackError: Error, Equatable, Sendable {
     case emptyMessage
     case rateLimited(until: Date)
     case notConfigured
+    /// The network failed, or the function could not be reached.
     case unavailable
+    /// App Check or DeviceCheck rejected the send. A token fetch failure, a `DCError`, a Functions
+    /// `unauthenticated` response, or `failed-precondition` whose message is App Check.
+    case appCheck
+    /// The function rejected the payload (`invalid-argument`).
+    case invalid
+    /// The function refused the send for another reason, such as permission or a missing server setting.
     case rejected
 }
 

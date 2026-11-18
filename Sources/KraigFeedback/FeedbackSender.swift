@@ -22,7 +22,7 @@ public enum FeedbackFormStatus: Equatable, Sendable {
             "Try again later"
         case .failed(.notConfigured), .failed(.unavailable):
             "Not sent. Try again."
-        case .failed(.rejected):
+        case .failed(.appCheck), .failed(.invalid), .failed(.rejected):
             "Not sent"
         }
     }
@@ -34,6 +34,12 @@ public enum FeedbackFormStatus: Equatable, Sendable {
 public final class FeedbackSender: ObservableObject {
     @Published public private(set) var draft: String
     @Published public private(set) var status: FeedbackFormStatus
+    /// Domains and codes from the last transport failure. Nil after a success, an empty message, or the client rate limit.
+    /// Safe to log: it has no message text and no token.
+    @Published public private(set) var failureDetail: FeedbackFailureDetail?
+
+    /// Called on the main actor when a send fails. `detail` is set for a transport failure and nil for an empty message or the client rate limit.
+    public var onFailure: (@MainActor (FeedbackError, FeedbackFailureDetail?) -> Void)?
 
     private let log: Log
     private let transport: any FeedbackTransport
@@ -75,30 +81,25 @@ public final class FeedbackSender: ObservableObject {
     /// Sends the current draft. On failure the draft is still here and ``status`` explains why.
     @discardableResult
     public func submit() async -> Result<Void, FeedbackError> {
+        failureDetail = nil
         status = .sending
         guard let message = FeedbackMessage.prepare(draft) else {
-            status = .failed(.emptyMessage)
-            log.info("feedback submit failed empty", category: "feedback")
-            return .failure(.emptyMessage)
+            return recordFailure(.emptyMessage, detail: nil)
         }
         if let until = nextAllowedDate() {
-            let error = FeedbackError.rateLimited(until: until)
-            status = .failed(error)
-            log.info("feedback submit failed rate-limited", category: "feedback")
-            return .failure(error)
+            return recordFailure(.rateLimited(until: until), detail: nil)
         }
         let report = FeedbackReport(message: message, logs: logLines(), device: device)
         let payload = FeedbackPayload(report: report, rateLimitKey: store.rateLimitKey)
         do {
             try await transport.submit(payload)
+        } catch let failure as FeedbackCallFailure {
+            return recordFailure(failure.error, detail: failure.detail)
         } catch let error as FeedbackError {
-            status = .failed(error)
-            log.info("feedback submit failed \(Self.word(for: error), privacy: .public)", category: "feedback")
-            return .failure(error)
+            return recordFailure(error, detail: nil)
         } catch {
-            status = .failed(.unavailable)
-            log.info("feedback submit failed unavailable", category: "feedback")
-            return .failure(.unavailable)
+            let classified = FeedbackFailureDetail.classify(error)
+            return recordFailure(classified.error, detail: classified.detail)
         }
         recordSubmission()
         draft = ""
@@ -131,12 +132,29 @@ public final class FeedbackSender: ObservableObject {
         store.submissionDates = dates
     }
 
+    private func recordFailure(_ error: FeedbackError, detail: FeedbackFailureDetail?) -> Result<Void, FeedbackError> {
+        failureDetail = detail
+        status = .failed(error)
+        if let code = detail?.codeLine, !code.isEmpty {
+            log.info(
+                "feedback submit failed \(Self.word(for: error), privacy: .public) \(code, privacy: .public)",
+                category: "feedback"
+            )
+        } else {
+            log.info("feedback submit failed \(Self.word(for: error), privacy: .public)", category: "feedback")
+        }
+        onFailure?(error, detail)
+        return .failure(error)
+    }
+
     private static func word(for error: FeedbackError) -> String {
         switch error {
         case .emptyMessage: "empty"
         case .rateLimited: "rate-limited"
         case .notConfigured: "not-configured"
         case .unavailable: "unavailable"
+        case .appCheck: "app-check"
+        case .invalid: "invalid"
         case .rejected: "rejected"
         }
     }

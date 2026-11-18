@@ -4,6 +4,7 @@ import {
   FeedbackFailure,
   buildIssue,
   handleFeedback,
+  internalErrorFields,
   labelsFor,
   MemoryRateLimiter,
   validate,
@@ -145,6 +146,24 @@ test("a GitHub failure does not echo the token", async () => {
       return error instanceof FeedbackFailure && error.code === "github" && !text.includes(token);
     },
   );
+});
+
+test("internal error log keeps the code and drops tokens and the payload", () => {
+  const secret = "github_pat_" + "a".repeat(22);
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturevalue";
+  const error = Object.assign(new Error(`boom ${secret} bearer ${secret} token=${secret} ${jwt} ada@example.com`), {
+    code: 13,
+  });
+  const fields = internalErrorFields(error);
+  const encoded = JSON.stringify(fields);
+  assert.equal(fields.name, "Error");
+  assert.equal(fields.code, "13");
+  assert.equal(encoded.includes(secret), false);
+  assert.equal(encoded.includes(jwt), false);
+  assert.equal(encoded.includes("ada@example.com"), false);
+  assert.equal(encoded.includes("payload"), false);
+  assert.match(fields.message, /<redacted-secret>/);
+  assert.match(fields.message, /<redacted-email>/);
 });
 
 test("missing token or repo is misconfigured", async () => {

@@ -6,7 +6,7 @@ The function name is `feedbackToGithub`. KraigFeedback calls that name. It runs 
 
 ## What it does
 
-- Requires App Check (`enforceAppCheck` and `consumeAppCheckToken`). There is no user sign-in.
+- Requires App Check (`enforceAppCheck` and `consumeAppCheckToken`). There is no user sign-in. KraigFeedback sends a limited-use App Check token on every call, because a consumed token cannot be reused.
 - Validates the message, device fields, channel, and log lines.
 - Rate-limits each caller (5 requests per hour) using a hash of the client's rate-limit key in Firestore collection `feedbackRateLimits`. The raw key and the GitHub token are not stored.
 - Opens an issue in the repo named by `GITHUB_FEEDBACK_REPO`.
@@ -46,7 +46,13 @@ firebase deploy --only functions:feedbackToGithub
 
 `firebase.json` sets the functions source to `functions/feedback-to-github` and runs `npm run build` before deploy. The callable name stays `feedbackToGithub`.
 
+Each project needs a Firestore database in Native mode with database id `(default)`. The rate limiter reads and writes the `feedbackRateLimits` collection there. `getFirestore()` uses that default database.
+
+The function's compute default service account (`PROJECT_NUMBER-compute@developer.gserviceaccount.com` on a 2nd gen function) needs `roles/firebaseappcheck.tokenVerifier`. Without that role, `enforceAppCheck` cannot verify tokens. This package does not grant the role.
+
 Create the `feedback`, `testflight`, and `production` labels in the destination GitHub repo before the first submission. Do not add `claude`.
+
+An unexpected error is logged with `logger.error` as the error name, code, and a redacted message, then returned to the client as `internal`. The GitHub token and the request body are not logged.
 
 After deploy, turn on App Check enforcement for Cloud Functions in the Firebase console if the function's `enforceAppCheck` option is not enough for that project.
 

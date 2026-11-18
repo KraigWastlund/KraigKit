@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import KraigWhatsNew
 
@@ -54,5 +55,10 @@ final class WhatsNewTrackerTests: XCTestCase {
         let view = WhatsNewView(title: "Updates", items: items, dismissTitle: "Close", onDismiss: {})
         XCTAssertEqual(items.first?.title, "Faster saves")
         _ = view.body
+        XCTAssertNil(WhatsNewStyle.system.tint)
+        XCTAssertNil(WhatsNewStyle.system.background)
+        XCTAssertNil(WhatsNewStyle.system.foreground)
+        XCTAssertNil(WhatsNewStyle.system.secondary)
+        _ = view.whatsNewStyle(WhatsNewStyle(tint: Color.accentColor))
     }
 }

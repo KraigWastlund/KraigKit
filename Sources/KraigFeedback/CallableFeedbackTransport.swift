@@ -3,41 +3,58 @@ import Foundation
 @preconcurrency import FirebaseFunctions
 
 /// Calls the `feedbackToGithub` callable in the app's Firebase project.
+/// Every call is created with ``HTTPSCallableOptions/requireLimitedUseAppCheckTokens`` so the
+/// Functions SDK attaches a fresh limited-use App Check token. A cached token is consumed by the
+/// function and refused from the second send on.
 /// If Firebase is not configured, or the function is not deployed, this throws and does not crash.
 @MainActor
 public final class CallableFeedbackTransport: FeedbackTransport {
     public let functionName: String
 
+    private let isConfigured: @MainActor () -> Bool
+    private let call: @MainActor (FeedbackPayload) async throws -> Void
+
     public init(functionName: String = "feedbackToGithub") {
+        self.init(
+            functionName: functionName,
+            isConfigured: { FirebaseApp.app() != nil },
+            call: { payload in
+                let callable = Functions.functions().httpsCallable(
+                    functionName,
+                    options: Self.limitedUseOptions()
+                )
+                _ = try await callable.call(payload.wire)
+            }
+        )
+    }
+
+    /// Tests pass `isConfigured` and `call` so they can classify errors without a Firebase app.
+    init(
+        functionName: String,
+        isConfigured: @escaping @MainActor () -> Bool,
+        call: @escaping @MainActor (FeedbackPayload) async throws -> Void
+    ) {
         self.functionName = functionName
+        self.isConfigured = isConfigured
+        self.call = call
+    }
+
+    /// The options used for every send. Limited-use tokens are required.
+    static func limitedUseOptions() -> HTTPSCallableOptions {
+        HTTPSCallableOptions(requireLimitedUseAppCheckTokens: true)
     }
 
     public func submit(_ payload: FeedbackPayload) async throws {
-        guard FirebaseApp.app() != nil else {
+        guard isConfigured() else {
             throw FeedbackError.notConfigured
         }
-        let callable = Functions.functions().httpsCallable(functionName)
         do {
-            _ = try await callable.call(payload.wire)
+            try await call(payload)
         } catch let error as FeedbackError {
             throw error
         } catch {
-            throw Self.map(error)
-        }
-    }
-
-    static func map(_ error: Error) -> FeedbackError {
-        let nsError = error as NSError
-        guard nsError.domain == FunctionsErrorDomain else { return .unavailable }
-        switch FunctionsErrorCode(rawValue: nsError.code) {
-        case .notFound, .unavailable, .internal, .deadlineExceeded, .unknown, .cancelled, .dataLoss, .unimplemented, .aborted:
-            return .unavailable
-        case .resourceExhausted:
-            return .rateLimited(until: Date().addingTimeInterval(60))
-        case .unauthenticated, .failedPrecondition, .permissionDenied, .invalidArgument, .alreadyExists, .outOfRange:
-            return .rejected
-        default:
-            return .unavailable
+            let classified = FeedbackFailureDetail.classify(error)
+            throw FeedbackCallFailure(error: classified.error, detail: classified.detail)
         }
     }
 }

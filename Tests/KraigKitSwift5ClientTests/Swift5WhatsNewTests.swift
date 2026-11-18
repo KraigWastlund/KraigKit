@@ -1,4 +1,5 @@
 import KraigWhatsNew
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -21,7 +22,8 @@ final class Swift5WhatsNewTests: XCTestCase {
         XCTAssertFalse(downgrade.peek().shouldShow)
 
         let item = WhatsNewItem(id: "notes", title: "Notes", detail: "App supplied")
-        _ = WhatsNewView(items: [item], onDismiss: {})
+        _ = WhatsNewView(items: [item], dismissTitle: "Done", onDismiss: {})
+            .whatsNewStyle(WhatsNewStyle(background: Color.clear))
         XCTAssertEqual(WhatsNewVersion.compare("1.2", to: "1.2.0"), .orderedSame)
     }
 }
