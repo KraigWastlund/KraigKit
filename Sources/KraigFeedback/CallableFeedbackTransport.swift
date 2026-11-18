@@ -14,7 +14,7 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     private let isConfigured: @MainActor () -> Bool
     private let call: @MainActor (FeedbackPayload) async throws -> Void
 
-    public init(functionName: String = "feedbackToGithub") {
+    public convenience init(functionName: String = "feedbackToGithub") {
         self.init(
             functionName: functionName,
             isConfigured: { FirebaseApp.app() != nil },

@@ -250,7 +250,7 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 `KraigFeedback`
 
-- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`, `FeedbackFormStyle`
+- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`, `FeedbackFormStyle`, `FeedbackSentConfirmation`
 - `FeedbackReport`, `FeedbackPayload`, `FeedbackDeviceInfo`, `FeedbackLogLine`, `FeedbackChannel`
 - `FeedbackContext`, `FeedbackChannelDetector`, `FeedbackMessage`, `FeedbackRateLimit`
 - `FeedbackTransport`, `CallableFeedbackTransport`, `FeedbackFailureDetail`
@@ -429,7 +429,9 @@ This callable has no user sign-in, so `unauthenticated` is App Check refusing th
 
 FirebaseFunctions 13.1.1 through 13.2.0 does not throw when a limited-use token fetch fails. It attaches the placeholder token, the function refuses that call, and the refusal is `.appCheck`. A DeviceCheck code is included when that error is on the thrown error's chain.
 
-`FeedbackFormView` puts Send in the top-right navigation-bar button (`.confirmationAction`). Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button. Labels are parameters. `FeedbackFormStyle.system` leaves every color nil. Pass a style, or set the `feedbackFormStyle` environment value, for the app's tint and background.
+`FeedbackFormView` puts Send in the top-right navigation-bar button (`.confirmationAction`). Send is disabled while a send is in progress. Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button. Labels are parameters. `FeedbackFormStyle.system` leaves every color nil. Pass a style, or set the `feedbackFormStyle` environment value, for the app's tint and background. The success checkmark uses that tint.
+
+After a successful send the form shows a checkmark and `Thanks! Feedback sent.` for 1.75 seconds, announces that text to VoiceOver, runs `onSent`, and closes the sheet. Pass another `FeedbackSentConfirmation` to change the text or the duration. Pass `sentConfirmation: nil` to leave the sheet up; `onSent` then runs as soon as the send succeeds.
 
 ```swift
 .sheet(isPresented: $showFeedback) {

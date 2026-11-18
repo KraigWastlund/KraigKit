@@ -38,26 +38,69 @@ extension View {
 
 /// A plain message box. Send is the top-right confirmation button. Labels are parameters so the app can replace the wording.
 /// Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button.
+/// After a successful send, a checkmark and ``FeedbackSentConfirmation/message`` stay up for ``FeedbackSentConfirmation/duration``,
+/// VoiceOver is told, ``onSent`` runs, and the sheet closes. Pass `sentConfirmation: nil` to keep the sheet up.
 public struct FeedbackFormView: View {
     @ObservedObject private var sender: FeedbackSender
     @Environment(\.feedbackFormStyle) private var style
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmationTask: Task<Void, Never>? = nil
     private let title: String
     private let messagePrompt: String
     private let sendTitle: String
     private let statusText: (FeedbackFormStatus) -> String
+    private let sentConfirmation: FeedbackSentConfirmation?
+    private let onSent: (@MainActor () -> Void)?
+    private let sleep: @MainActor (TimeInterval) async -> Void
+    private let announce: @MainActor (String) async -> Void
 
     public init(
         sender: FeedbackSender,
         title: String = "Feedback",
         messagePrompt: String = "Message",
         sendTitle: String = "Send",
-        statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText
+        statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText,
+        sentConfirmation: FeedbackSentConfirmation? = .standard,
+        onSent: (@MainActor () -> Void)? = nil
+    ) {
+        self.init(
+            sender: sender,
+            title: title,
+            messagePrompt: messagePrompt,
+            sendTitle: sendTitle,
+            statusText: statusText,
+            sentConfirmation: sentConfirmation,
+            onSent: onSent,
+            sleep: { seconds in
+                try? await Task.sleep(for: .seconds(seconds))
+            },
+            announce: { message in
+                await AccessibilityNotification.Announcement(message).post()
+            }
+        )
+    }
+
+    /// Tests pass `sleep` and `announce`. The sheet still closes through ``dismiss``.
+    init(
+        sender: FeedbackSender,
+        title: String = "Feedback",
+        messagePrompt: String = "Message",
+        sendTitle: String = "Send",
+        statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText,
+        sentConfirmation: FeedbackSentConfirmation? = .standard,
+        onSent: (@MainActor () -> Void)? = nil,
+        sleep: @escaping @MainActor (TimeInterval) async -> Void,
+        announce: @escaping @MainActor (String) async -> Void
     ) {
         self.sender = sender
         self.title = title
         self.messagePrompt = messagePrompt
         self.sendTitle = sendTitle
         self.statusText = statusText
+        self.sentConfirmation = sentConfirmation
+        self.onSent = onSent
+        self.sleep = sleep
+        self.announce = announce
     }
 
     public var body: some View {
@@ -86,22 +129,98 @@ public struct FeedbackFormView: View {
                 }
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay {
+                if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
+                    sentConfirmationView(confirmation)
+                }
+            }
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(sendTitle) {
                         Task { await sender.submit() }
                     }
-                    .disabled(sender.status == .sending)
+                    .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation))
                 }
             }
         }
         .modifier(FeedbackFormChrome(style: style))
+        .onChange(of: sender.status) { _, status in
+            startSentConfirmation(for: status)
+        }
+        .onDisappear {
+            confirmationTask?.cancel()
+        }
     }
 
     static func showsErrorCode(_ status: FeedbackFormStatus) -> Bool {
         if case .failed = status { return true }
         return false
+    }
+
+    static func showsSentConfirmation(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {
+        status == .sent && confirmation != nil
+    }
+
+    /// Send stays enabled until a send starts. It stays disabled while the success confirmation is up.
+    static func sendIsEnabled(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {
+        switch status {
+        case .sending:
+            false
+        case .sent where confirmation != nil:
+            false
+        default:
+            true
+        }
+    }
+
+    private func sentConfirmationView(_ confirmation: FeedbackSentConfirmation) -> some View {
+        VStack(spacing: 16) {
+            checkmark
+            Text(confirmation.message)
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(style.foreground ?? .primary)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(style.background ?? Color(.systemBackground))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(confirmation.message)
+    }
+
+    private var checkmark: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 64))
+            .foregroundStyle(style.tint ?? Color.accentColor)
+            .accessibilityHidden(true)
+    }
+
+    private func startSentConfirmation(for status: FeedbackFormStatus) {
+        confirmationTask?.cancel()
+        confirmationTask = nil
+        guard status == .sent else { return }
+        guard let confirmation = sentConfirmation else {
+            onSent?()
+            return
+        }
+        let message = confirmation.message
+        let duration = confirmation.duration
+        let sleep = sleep
+        let announce = announce
+        let onSent = onSent
+        let dismiss = dismiss
+        confirmationTask = Task { @MainActor in
+            await FeedbackSentDismissal.perform(
+                message: message,
+                duration: duration,
+                sleep: sleep,
+                announce: announce,
+                onSent: { onSent?() },
+                dismiss: { dismiss() }
+            )
+        }
     }
 }
 

@@ -45,7 +45,10 @@ final class Swift5FeedbackTests: XCTestCase {
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.appCheck)), "Not sent")
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.invalid)), "Not sent")
         XCTAssertNil(FeedbackFormStyle.system.tint)
-        _ = FeedbackFormView(sender: sender)
+        XCTAssertEqual(FeedbackSentConfirmation.standard.message, "Thanks! Feedback sent.")
+        XCTAssertGreaterThanOrEqual(FeedbackSentConfirmation.standard.duration, 1.5)
+        XCTAssertLessThanOrEqual(FeedbackSentConfirmation.standard.duration, 2)
+        _ = FeedbackFormView(sender: sender, onSent: {})
             .feedbackFormStyle(FeedbackFormStyle(tint: Color.accentColor, background: Color.clear))
     }
 }
