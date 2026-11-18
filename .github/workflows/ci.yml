@@ -1,10 +1,8 @@
 name: CI
 
+# Manual only (Actions minutes budget). Run from the Actions tab when needed.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
