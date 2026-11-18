@@ -229,7 +229,7 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 `KraigShare`
 
 - `KraigShare.share(image:title:caption:path:altText:verticalImage:verticalClip:anchor:)` and `share(payload:anchor:)`
-- `ShareLinkConfig`, `ShareLinkBuilder`, `ShareDestination`, `ShareRouter`, `ShareRoute`
+- `ShareLinkConfig`, `ShareLinkBuilder`, `ShareDestination`, `ShareCampaign`, `ShareRouter`, `ShareRoute`
 - `SharePayload`, `ShareFile`, `ShareItemBuilder`, `ShareBuiltItem`
 - `ShareExternalApps`, `ShareActivityTitles`, `ShareActivityAvailability`, `ShareAnchor`
 - `ShareImageRendering`, `ShareImageFooter`
@@ -333,7 +333,7 @@ share.share(
 )
 ```
 
-`ShareLinkBuilder` builds `https://<host><path>?pt=<token>&ct=share-<destination>` and the fallback `https://apps.apple.com/app/id<appId>?pt=<token>&ct=share-<destination>&mt=8`. `pt` is omitted when the app has no provider token. A full URL passed as the path keeps its path and query, and the configured host replaces the original host.
+`ShareLinkBuilder` builds `https://<host><path>?pt=<token>&ct=<campaign>` and the fallback `https://apps.apple.com/app/id<appId>?pt=<token>&ct=<campaign>&mt=8`. The default campaign is `share-<destination>` (`ct=share-messages`, `ct=share-tiktok`, and so on). Pass `campaign: .exact("settings_share")` on `share` or `SharePayload` to use one token for every destination, or `.perDestination(prefix:)` for `<prefix>-<destination>`. The same `ct` is written on the universal link, the App Store fallback, and the caption link. Tokens are limited to 40 letters, numbers, hyphens, and underscores. `pt` is omitted when the app has no provider token. A full URL passed as the path keeps its path and query, and the configured host replaces the original host.
 
 | Destination | Format | How the link travels |
 | --- | --- | --- |

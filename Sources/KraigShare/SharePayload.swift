@@ -104,6 +104,8 @@ public struct SharePayload {
     public var verticalImage: () -> Data?
     public var verticalClip: () -> URL?
     public var file: ShareFile?
+    /// `ct` for this share. The default is `share-<destination>`.
+    public var campaign: ShareCampaign
 
     public init(
         title: String,
@@ -113,7 +115,8 @@ public struct SharePayload {
         cardImage: @escaping () -> Data? = { nil },
         verticalImage: @escaping () -> Data? = { nil },
         verticalClip: @escaping () -> URL? = { nil },
-        file: ShareFile? = nil
+        file: ShareFile? = nil,
+        campaign: ShareCampaign = .perDestination()
     ) {
         self.title = title
         self.caption = caption
@@ -123,6 +126,7 @@ public struct SharePayload {
         self.verticalImage = verticalImage
         self.verticalClip = verticalClip
         self.file = file
+        self.campaign = campaign
     }
 }
 
@@ -136,9 +140,15 @@ public enum ShareItemBuilder {
         let builder = ShareLinkBuilder(config: config)
         let wantsVertical = destination == .instagramStories || destination == .facebookStories || destination == .tiktok
         let clipURL = wantsVertical ? payload.verticalClip() : nil
-        let route = ShareRouter.route(for: destination, hasVerticalClip: clipURL != nil)
-        let url = builder.sharedURL(path: payload.path, destination: destination)
-        let captionLine = builder.textFallback(caption: payload.caption, path: payload.path, destination: destination)
+        var route = ShareRouter.route(for: destination, hasVerticalClip: clipURL != nil)
+        route.campaignToken = builder.campaignToken(for: destination, campaign: payload.campaign)
+        let url = builder.sharedURL(path: payload.path, destination: destination, campaign: payload.campaign)
+        let captionLine = builder.textFallback(
+            caption: payload.caption,
+            path: payload.path,
+            destination: destination,
+            campaign: payload.campaign
+        )
 
         switch route.format {
         case .richLink:

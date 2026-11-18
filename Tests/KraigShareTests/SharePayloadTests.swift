@@ -82,6 +82,24 @@ final class SharePayloadTests: XCTestCase {
         XCTAssertEqual(item.route.campaignToken, "share-instagram-stories")
     }
 
+    func testPayloadCampaignReachesTheLinkAndTheRoute() {
+        let payload = SharePayload(
+            title: "Boing",
+            caption: "Share Boing",
+            path: "/settings",
+            cardImage: { self.png },
+            campaign: .exact("settings_share")
+        )
+        let messages = ShareItemBuilder.build(payload: payload, config: config, destination: .messages)
+        let mail = ShareItemBuilder.build(payload: payload, config: config, destination: .mail)
+        XCTAssertEqual(messages.url?.absoluteString, "https://links.example.com/settings?pt=provider-token&ct=settings_share")
+        XCTAssertEqual(messages.route.campaignToken, "settings_share")
+        XCTAssertTrue(mail.text?.contains("ct=settings_share") ?? false)
+        XCTAssertEqual(mail.route.campaignToken, "settings_share")
+        let line = ShareEventLog.line(completed: true, destination: .messages, format: .richLink, activityType: "com.apple.UIKit.activity.Message")
+        XCTAssertFalse(line.contains("settings_share"))
+    }
+
     func testShareLogLineDoesNotIncludeTheCaption() {
         let log = Log(subsystem: "test.share", minimumLevel: .info)
         let line = ShareEventLog.line(completed: false, destination: .mail, format: .cardAndText, activityType: "com.apple.UIKit.activity.Mail")

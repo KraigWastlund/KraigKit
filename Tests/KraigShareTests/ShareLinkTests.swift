@@ -61,6 +61,41 @@ final class ShareLinkTests: XCTestCase {
         XCTAssertTrue(shared?.absoluteString.contains("ct=share-whatsapp") ?? false)
     }
 
+    func testExactCampaignIsUsedOnTheUniversalLinkAndTheAppStore() {
+        let builder = ShareLinkBuilder(config: config())
+        let campaign = ShareCampaign.exact("settings_share")
+        let universal = builder.universalLink(path: "/settings", destination: .messages, campaign: campaign)
+        let store = builder.appStoreFallback(destination: .mail, campaign: campaign)
+        XCTAssertEqual(universal?.absoluteString, "https://links.example.com/settings?pt=provider-token&ct=settings_share")
+        XCTAssertEqual(
+            store?.absoluteString,
+            "https://apps.apple.com/app/id1234567890?pt=provider-token&ct=settings_share&mt=8"
+        )
+        XCTAssertEqual(builder.campaignToken(for: .tiktok, campaign: campaign), "settings_share")
+        XCTAssertEqual(
+            builder.textFallback(caption: "Boing", path: "/settings", destination: .x, campaign: campaign),
+            "Boing — https://links.example.com/settings?pt=provider-token&ct=settings_share"
+        )
+    }
+
+    func testCampaignPrefixAndSanitizing() {
+        XCTAssertEqual(ShareCampaign.perDestination(prefix: "promo").token(for: .tiktok), "promo-tiktok")
+        XCTAssertEqual(
+            ShareCampaign.perDestination(prefix: "promo").token(for: .instagramStories),
+            "promo-instagram-stories"
+        )
+        XCTAssertEqual(ShareCampaign.perDestination().token(for: .messages), "share-messages")
+        XCTAssertEqual(ShareCampaign.exact("settings share!").token(for: .mail), "settingsshare")
+        XCTAssertEqual(ShareCampaign.exact("@@@").token(for: .mail), "share-mail")
+        XCTAssertEqual(
+            ShareCampaign.exact(String(repeating: "a", count: 50)).token(for: .mail),
+            String(repeating: "a", count: 40)
+        )
+        let long = ShareCampaign.perDestination(prefix: String(repeating: "b", count: 50)).token(for: .instagramStories)
+        XCTAssertEqual(long, String(repeating: "b", count: 21) + "-instagram-stories")
+        XCTAssertEqual(long.count, 40)
+    }
+
     func testTextFallbackUsesCaptionAndLink() {
         let builder = ShareLinkBuilder(config: config(token: nil))
         let line = builder.textFallback(caption: "Won the level", path: "/level/3", destination: .x)

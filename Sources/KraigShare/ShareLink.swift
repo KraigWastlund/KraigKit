@@ -38,21 +38,80 @@ public enum ShareDestination: String, Sendable, Equatable, CaseIterable {
     case copy
     case other
 
-    public var campaignToken: String {
+    /// The part of the default `ct` after `share-`, such as `messages` or `instagram-stories`.
+    public var campaignSlug: String {
         switch self {
-        case .messages: "share-messages"
-        case .instagramStories: "share-instagram-stories"
-        case .facebookStories: "share-facebook-stories"
-        case .tiktok: "share-tiktok"
-        case .x: "share-x"
-        case .threads: "share-threads"
-        case .whatsApp: "share-whatsapp"
-        case .mail: "share-mail"
-        case .slack: "share-slack"
-        case .photos: "share-photos"
-        case .copy: "share-copy"
-        case .other: "share-other"
+        case .messages: "messages"
+        case .instagramStories: "instagram-stories"
+        case .facebookStories: "facebook-stories"
+        case .tiktok: "tiktok"
+        case .x: "x"
+        case .threads: "threads"
+        case .whatsApp: "whatsapp"
+        case .mail: "mail"
+        case .slack: "slack"
+        case .photos: "photos"
+        case .copy: "copy"
+        case .other: "other"
         }
+    }
+
+    /// Default `ct`: `share-<destination>`.
+    public var campaignToken: String {
+        "share-\(campaignSlug)"
+    }
+}
+
+/// How `ct` is chosen for one share.
+///
+/// The default is ``perDestination(prefix:)`` with prefix `share`, which keeps `ct=share-messages` and the other destination tokens.
+/// ``exact(_:)`` uses one token for every destination, such as `settings_share`.
+public enum ShareCampaign: Sendable, Equatable {
+    case perDestination(prefix: String = "share")
+    case exact(String)
+
+    /// The `ct` value for `destination`, sanitized to 40 URL-safe characters.
+    public func token(for destination: ShareDestination) -> String {
+        switch self {
+        case .perDestination(let prefix):
+            return Self.prefixed(prefix, destination: destination)
+        case .exact(let raw):
+            return Self.sanitize(raw) ?? ShareCampaign.perDestination().token(for: destination)
+        }
+    }
+
+    /// Letters, numbers, hyphen, and underscore. Empty input returns nil.
+    public static func sanitize(_ raw: String) -> String? {
+        let scalars = raw.unicodeScalars.filter { scalar in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_"
+        }
+        var value = String(String.UnicodeScalarView(scalars))
+        while let first = value.first, first == "-" || first == "_" {
+            value.removeFirst()
+        }
+        while let last = value.last, last == "-" || last == "_" {
+            value.removeLast()
+        }
+        if value.count > 40 {
+            value = String(value.prefix(40))
+            while let last = value.last, last == "-" || last == "_" {
+                value.removeLast()
+            }
+        }
+        return value.isEmpty ? nil : value
+    }
+
+    private static func prefixed(_ prefix: String, destination: ShareDestination) -> String {
+        let slug = destination.campaignSlug
+        let cleanPrefix = sanitize(prefix) ?? "share"
+        let room = 40 - slug.count - 1
+        guard room > 0 else { return String(slug.prefix(40)) }
+        var head = String(cleanPrefix.prefix(room))
+        while let last = head.last, last == "-" || last == "_" {
+            head.removeLast()
+        }
+        if head.isEmpty { head = "share" }
+        return "\(head)-\(slug)"
     }
 }
 
@@ -64,12 +123,19 @@ public struct ShareLinkBuilder: Sendable, Equatable {
         self.config = config
     }
 
-    public func campaignToken(for destination: ShareDestination) -> String {
-        destination.campaignToken
+    public func campaignToken(
+        for destination: ShareDestination,
+        campaign: ShareCampaign = .perDestination()
+    ) -> String {
+        campaign.token(for: destination)
     }
 
     /// Link that opens the app when it is installed. Nil when the host is missing or not a host.
-    public func universalLink(path: String, destination: ShareDestination) -> URL? {
+    public func universalLink(
+        path: String,
+        destination: ShareDestination,
+        campaign: ShareCampaign = .perDestination()
+    ) -> URL? {
         guard let host = Self.sanitizedHost(config.universalLinkHost) else { return nil }
         var components = URLComponents()
         components.scheme = Self.sanitizedScheme(config.scheme)
@@ -79,14 +145,17 @@ public struct ShareLinkBuilder: Sendable, Equatable {
         components.queryItems = Self.queryItems(
             existing: split.query,
             providerToken: config.providerToken,
-            destination: destination,
+            campaignToken: campaignToken(for: destination, campaign: campaign),
             includeStoreMarker: false
         )
         return components.url
     }
 
     /// `https://apps.apple.com/app/id<appId>` plus the same campaign items. Nil when the id is not numeric.
-    public func appStoreFallback(destination: ShareDestination) -> URL? {
+    public func appStoreFallback(
+        destination: ShareDestination,
+        campaign: ShareCampaign = .perDestination()
+    ) -> URL? {
         guard let id = Self.numericAppStoreID(config.appStoreID) else { return nil }
         var components = URLComponents()
         components.scheme = "https"
@@ -95,21 +164,31 @@ public struct ShareLinkBuilder: Sendable, Equatable {
         components.queryItems = Self.queryItems(
             existing: [],
             providerToken: config.providerToken,
-            destination: destination,
+            campaignToken: campaignToken(for: destination, campaign: campaign),
             includeStoreMarker: true
         )
         return components.url
     }
 
     /// Universal link when the host is usable, otherwise the App Store fallback.
-    public func sharedURL(path: String, destination: ShareDestination) -> URL? {
-        universalLink(path: path, destination: destination) ?? appStoreFallback(destination: destination)
+    public func sharedURL(
+        path: String,
+        destination: ShareDestination,
+        campaign: ShareCampaign = .perDestination()
+    ) -> URL? {
+        universalLink(path: path, destination: destination, campaign: campaign)
+            ?? appStoreFallback(destination: destination, campaign: campaign)
     }
 
     /// `caption — link` for destinations that ignore link metadata. The link is omitted when it cannot be built.
-    public func textFallback(caption: String, path: String, destination: ShareDestination) -> String {
+    public func textFallback(
+        caption: String,
+        path: String,
+        destination: ShareDestination,
+        campaign: ShareCampaign = .perDestination()
+    ) -> String {
         let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = sharedURL(path: path, destination: destination) else { return trimmed }
+        guard let url = sharedURL(path: path, destination: destination, campaign: campaign) else { return trimmed }
         if trimmed.isEmpty { return url.absoluteString }
         return "\(trimmed) — \(url.absoluteString)"
     }
@@ -186,7 +265,7 @@ public struct ShareLinkBuilder: Sendable, Equatable {
     static func queryItems(
         existing: [URLQueryItem],
         providerToken: String?,
-        destination: ShareDestination,
+        campaignToken: String,
         includeStoreMarker: Bool
     ) -> [URLQueryItem] {
         var items = existing
@@ -194,7 +273,7 @@ public struct ShareLinkBuilder: Sendable, Equatable {
         if !token.isEmpty {
             items.append(URLQueryItem(name: "pt", value: token))
         }
-        items.append(URLQueryItem(name: "ct", value: destination.campaignToken))
+        items.append(URLQueryItem(name: "ct", value: campaignToken))
         if includeStoreMarker {
             items.append(URLQueryItem(name: "mt", value: "8"))
         }
