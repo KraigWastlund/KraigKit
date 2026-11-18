@@ -1,0 +1,183 @@
+import DeviceCheck
+import FirebaseFunctions
+import KraigLogging
+import XCTest
+@testable import KraigFeedback
+
+@MainActor
+final class FeedbackFailureTests: XCTestCase {
+    func testLimitedUseAppCheckTokensAreRequired() {
+        XCTAssertTrue(CallableFeedbackTransport.limitedUseOptions().requireLimitedUseAppCheckTokens)
+    }
+
+    func testUnconfiguredTransportDoesNotCall() async {
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { false },
+            call: { _ in
+                XCTFail("the callable must not run before Firebase is configured")
+            }
+        )
+        let payload = samplePayload()
+        do {
+            try await transport.submit(payload)
+            XCTFail("expected not configured")
+        } catch let error as FeedbackError {
+            XCTAssertEqual(error, .notConfigured)
+        } catch {
+            XCTFail("unexpected error")
+        }
+    }
+
+    func testSenderSurfacesAppCheckAndHidesTokens() async {
+        let secret = "eyJhbGciOiJIUzI1NiJ9.payloadvalue.signaturevalue"
+        var recorded: (FeedbackError, FeedbackFailureDetail?)?
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            call: { _ in
+                throw NSError(
+                    domain: FeedbackFailureDetail.functionsDomain,
+                    code: FunctionsErrorCode.unauthenticated.rawValue,
+                    userInfo: [NSLocalizedDescriptionKey: "Unauthenticated \(secret)"]
+                )
+            }
+        )
+        let store = MemoryFeedbackStore(draft: "Button stuck")
+        let log = Log(subsystem: "test.feedback.failure", minimumLevel: .info)
+        let sender = makeSender(log: log, transport: transport, store: store)
+        sender.onFailure = { @MainActor (error: FeedbackError, detail: FeedbackFailureDetail?) in
+            recorded = (error, detail)
+        }
+        let result = await sender.submit()
+        guard case .failure(let error) = result else {
+            XCTFail("expected app check")
+            return
+        }
+        XCTAssertEqual(error, .appCheck)
+        XCTAssertEqual(sender.status, .failed(.appCheck))
+        XCTAssertEqual(sender.draft, "Button stuck")
+        XCTAssertEqual(recorded?.0, .appCheck)
+        let detail = sender.failureDetail
+        XCTAssertEqual(detail?.error.domain, FeedbackFailureDetail.functionsDomain)
+        XCTAssertEqual(detail?.error.code, FunctionsErrorCode.unauthenticated.rawValue)
+        XCTAssertEqual(detail?.codeLine.contains(secret), false)
+        XCTAssertEqual(detail?.localizedCodeLine.contains(secret), false)
+        XCTAssertTrue(detail?.localizedCodeLine.hasPrefix("Error code:") ?? false)
+        let lines = log.recentEntries.map(\.message).joined(separator: " ")
+        XCTAssertFalse(lines.contains(secret))
+        XCTAssertTrue(lines.contains("app-check"))
+        XCTAssertFalse(lines.contains("Button stuck"))
+    }
+
+    func testClassificationKeepsTheCasesDistinct() {
+        let now = Date(timeIntervalSince1970: 5_000)
+        let appCheck = FeedbackFailureDetail.classify(
+            NSError(
+                domain: FeedbackFailureDetail.functionsDomain,
+                code: FunctionsErrorCode.failedPrecondition.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "app-check"]
+            ),
+            now: now
+        )
+        XCTAssertEqual(appCheck.error, .appCheck)
+
+        let misconfigured = FeedbackFailureDetail.classify(
+            NSError(
+                domain: FeedbackFailureDetail.functionsDomain,
+                code: FunctionsErrorCode.failedPrecondition.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "misconfigured"]
+            ),
+            now: now
+        )
+        XCTAssertEqual(misconfigured.error, .rejected)
+
+        let invalid = FeedbackFailureDetail.classify(
+            NSError(domain: FeedbackFailureDetail.functionsDomain, code: FunctionsErrorCode.invalidArgument.rawValue),
+            now: now
+        )
+        XCTAssertEqual(invalid.error, .invalid)
+
+        let limited = FeedbackFailureDetail.classify(
+            NSError(domain: FeedbackFailureDetail.functionsDomain, code: FunctionsErrorCode.resourceExhausted.rawValue),
+            now: now
+        )
+        XCTAssertEqual(limited.error, .rateLimited(until: now.addingTimeInterval(60)))
+
+        let offline = FeedbackFailureDetail.classify(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet),
+            now: now
+        )
+        XCTAssertEqual(offline.error, .unavailable)
+
+        let other = FeedbackFailureDetail.classify(
+            NSError(domain: FeedbackFailureDetail.functionsDomain, code: FunctionsErrorCode.permissionDenied.rawValue),
+            now: now
+        )
+        XCTAssertEqual(other.error, .rejected)
+    }
+
+    func testDeviceCheckAndAppCheckCodesAreKeptAndSecretsAreNot() {
+        let keyID = "abcdef0123456789abcdef0123456789"
+        let deviceCheck = NSError(domain: FeedbackFailureDetail.deviceCheckDomain, code: DCError.serverUnavailable.rawValue)
+        let error = NSError(
+            domain: FeedbackFailureDetail.appCheckDomain,
+            code: 0,
+            userInfo: [
+                NSUnderlyingErrorKey: deviceCheck,
+                NSLocalizedFailureReasonErrorKey: "App Attest key id \(keyID) HTTP status code: 403",
+            ]
+        )
+        let classified = FeedbackFailureDetail.classify(error)
+        XCTAssertEqual(classified.error, .appCheck)
+        XCTAssertEqual(classified.detail.appCheckCode, 0)
+        XCTAssertEqual(classified.detail.deviceCheckCode, DCError.serverUnavailable.rawValue)
+        XCTAssertEqual(classified.detail.httpStatus, 403)
+        XCTAssertTrue(classified.detail.codeLine.contains("appcheck unknown"))
+        XCTAssertTrue(classified.detail.codeLine.contains("dc server-unavailable"))
+        XCTAssertTrue(classified.detail.codeLine.contains("http 403"))
+        XCTAssertFalse(classified.detail.codeLine.contains(keyID))
+        XCTAssertFalse(classified.detail.localizedCodeLine.contains(keyID))
+        XCTAssertTrue(FeedbackFormView.showsErrorCode(.failed(.appCheck)))
+        XCTAssertFalse(FeedbackFormView.showsErrorCode(.sent))
+        XCTAssertNil(FeedbackFormStyle.system.tint)
+        XCTAssertNil(FeedbackFormStyle.system.background)
+        XCTAssertNil(FeedbackFormStyle.system.foreground)
+        XCTAssertNil(FeedbackFormStyle.system.secondary)
+    }
+
+    private func samplePayload() -> FeedbackPayload {
+        FeedbackPayload(
+            report: FeedbackReport(
+                message: "Hi",
+                logs: [],
+                device: FeedbackDeviceInfo(
+                    appID: "test.app",
+                    version: "1",
+                    build: "1",
+                    systemVersion: "17",
+                    deviceModel: "iPhone",
+                    channel: .production
+                )
+            ),
+            rateLimitKey: "rate-key-abc12345"
+        )
+    }
+
+    private func makeSender(log: Log, transport: CallableFeedbackTransport, store: MemoryFeedbackStore) -> FeedbackSender {
+        FeedbackSender(
+            log: log,
+            transport: transport,
+            store: store,
+            device: FeedbackDeviceInfo(
+                appID: "test.app",
+                version: "1",
+                build: "1",
+                systemVersion: "17",
+                deviceModel: "iPhone",
+                channel: .production
+            ),
+            rateLimit: FeedbackRateLimit(minimumInterval: 0, maximumPerWindow: 10, window: 100)
+        )
+    }
+}

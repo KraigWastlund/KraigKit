@@ -213,6 +213,26 @@ export function buildIssue(feedback: ValidatedFeedback): BuiltIssue {
   };
 }
 
+/// Fields for an unexpected failure log. The message is redacted and capped.
+/// Callers must not pass the request body or the GitHub token into `error`.
+export function internalErrorFields(error: unknown): { name: string; code: string; message: string } {
+  const name = error instanceof Error ? error.name : "unknown";
+  let code = "";
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const value = (error as { code?: unknown }).code;
+    if (typeof value === "string" || typeof value === "number") code = String(value);
+  }
+  const raw = error instanceof Error ? error.message : "unknown";
+  return { name, code, message: scrubLogText(raw).slice(0, 300) };
+}
+
+function scrubLogText(value: string): string {
+  return redact(value)
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "<redacted-secret>")
+    .replace(/bearer\s+\S+/gi, "bearer <redacted-secret>")
+    .replace(/\b(token|password|secret|key)=([^\s&]+)/gi, "$1=<redacted-secret>");
+}
+
 export async function sha256(value: string): Promise<string> {
   const data = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", data);

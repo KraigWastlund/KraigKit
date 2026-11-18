@@ -1,8 +1,9 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError, type FunctionsErrorCode } from "firebase-functions/v2/https";
+import { logger } from "firebase-functions";
 import { defineSecret, defineString } from "firebase-functions/params";
-import { FeedbackFailure, handleFeedback } from "./feedback.js";
+import { FeedbackFailure, handleFeedback, internalErrorFields } from "./feedback.js";
 import { firestoreRateLimiter } from "./firestore.js";
 import { createGitHubClient } from "./github.js";
 
@@ -49,6 +50,8 @@ export const feedbackToGithub = onCall(
       if (error instanceof FeedbackFailure) {
         throw new HttpsError(httpsCode(error.code), error.code);
       }
+      // Name and code only, plus a redacted message. Never the GitHub token or the request body.
+      logger.error("feedbackToGithub failed", internalErrorFields(error));
       throw new HttpsError("internal", "feedback-failed");
     }
   },

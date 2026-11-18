@@ -246,14 +246,15 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 - `WhatsNewTracker`, `WhatsNewOccasion`, `WhatsNewVersion`, `WhatsNewItem`
 - `WhatsNewVersionStoring`, `MemoryWhatsNewStore`, `UserDefaultsWhatsNewStore`
-- `WhatsNewView`
+- `WhatsNewView`, `WhatsNewStyle`
 
 `KraigFeedback`
 
-- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`
+- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`, `FeedbackFormStyle`, `FeedbackSentConfirmation`
 - `FeedbackReport`, `FeedbackPayload`, `FeedbackDeviceInfo`, `FeedbackLogLine`, `FeedbackChannel`
 - `FeedbackContext`, `FeedbackChannelDetector`, `FeedbackMessage`, `FeedbackRateLimit`
-- `FeedbackTransport`, `CallableFeedbackTransport`
+- `FeedbackTransport`, `CallableFeedbackTransport`, `FeedbackFailureDetail`
+- `FeedbackError` — `emptyMessage`, `rateLimited`, `notConfigured`, `unavailable`, `appCheck`, `invalid`, `rejected`
 - `FeedbackStateStoring`, `MemoryFeedbackStore`, `UserDefaultsFeedbackStore`
 
 ## KraigStoreKit
@@ -385,7 +386,16 @@ if tracker.peek().shouldShow {
 
 `peek()` is `.firstInstall` when nothing is stored, `.upgrade` when the numeric version increased, `.downgrade` when it decreased, and `.sameVersion` otherwise. `1.2` and `1.2.0` are the same version. Only `.upgrade` has `shouldShow == true`. `markSeen()` on a fresh install records the version so the next launch is not an upgrade.
 
-`WhatsNewView` is a system list of `WhatsNewItem` values the app supplies. Pass `title` and `dismissTitle` to replace the plain labels.
+`WhatsNewView` is a system list of `WhatsNewItem` values the app supplies. Pass `title` to replace the heading. Presented as a sheet, the view shows the grab bar (`presentationDragIndicator(.visible)`) and dismisses by dragging. There is no Done, Cancel, or Close button. `onDismiss` runs when the view disappears, which is the drag dismiss. `dismissTitle` is still accepted so existing callers compile, and it is not shown.
+
+```swift
+.sheet(isPresented: $showWhatsNew) {
+    WhatsNewView(title: title, items: items, onDismiss: { tracker.markSeen() })
+        .whatsNewStyle(WhatsNewStyle(tint: tint, background: background))
+}
+```
+
+`WhatsNewStyle.system` leaves every color nil, so the sheet uses the system colors. Set only the colors the app wants to replace. The kit does not include an app's colors.
 
 ## KraigFeedback
 
@@ -400,13 +410,39 @@ let sender = FeedbackSender(
 )
 let view = FeedbackFormView(sender: sender, title: title, messagePrompt: prompt, sendTitle: send)
 let result = await sender.submit()
+let codeLine = sender.failureDetail?.codeLine
 ```
 
-`CallableFeedbackTransport` calls `feedbackToGithub`. If Firebase is not configured, or the function is not deployed, `submit()` returns `.notConfigured` or `.unavailable` and leaves the draft in place. The view's labels are parameters.
+`CallableFeedbackTransport` calls `feedbackToGithub`. Every send uses `httpsCallable(name, options: HTTPSCallableOptions(requireLimitedUseAppCheckTokens: true))`, so the Functions SDK attaches a fresh limited-use App Check token. The function consumes that token. A cached token is refused from the second send on. If Firebase is not configured, `submit()` returns `.notConfigured` and leaves the draft in place.
 
-A client limit (30 seconds, 8 per day) runs before the request. The function rate-limits again. Logs use category `feedback` and do not include the message.
+Failures stay distinct:
 
-The function, its tests, and the deploy steps are in `functions/feedback-to-github/README.md`. Deploying it and creating `GITHUB_FEEDBACK_TOKEN` are not part of this package.
+| `FeedbackError` | When |
+| --- | --- |
+| `rateLimited` | The client limit, or the function's `resource-exhausted` |
+| `invalid` | The function returned `invalid-argument` |
+| `unavailable` | The network failed, or the function could not be reached |
+| `appCheck` | A token fetch failure or `DCError` in the error chain, a Functions `unauthenticated` response, or `failed-precondition` whose message is App Check |
+| `rejected` | Any other refusal, including `failed-precondition` that is not App Check |
+
+This callable has no user sign-in, so `unauthenticated` is App Check refusing the request before the handler runs. `sender.failureDetail` and `sender.onFailure` carry the domains and codes (the NSError, its underlying errors, an HTTP status when one is present, and App Check or DeviceCheck codes). The description text, the message, and the token are not included. On a transport failure the form shows a small line, `Error code: …`, under the status.
+
+FirebaseFunctions 13.1.1 through 13.2.0 does not throw when a limited-use token fetch fails. It attaches the placeholder token, the function refuses that call, and the refusal is `.appCheck`. A DeviceCheck code is included when that error is on the thrown error's chain.
+
+`FeedbackFormView` puts Send in the top-right navigation-bar button (`.confirmationAction`). Send is disabled while a send is in progress. Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button. Labels are parameters. `FeedbackFormStyle.system` leaves every color nil. Pass a style, or set the `feedbackFormStyle` environment value, for the app's tint and background. The success checkmark uses that tint.
+
+After a successful send the form shows a checkmark and `Thanks! Feedback sent.` for 1.75 seconds, announces that text to VoiceOver, runs `onSent`, and closes the sheet. Pass another `FeedbackSentConfirmation` to change the text or the duration. Pass `sentConfirmation: nil` to leave the sheet up; `onSent` then runs as soon as the send succeeds.
+
+```swift
+.sheet(isPresented: $showFeedback) {
+    FeedbackFormView(sender: sender, title: title, messagePrompt: prompt, sendTitle: send)
+        .feedbackFormStyle(FeedbackFormStyle(tint: tint, background: background))
+}
+```
+
+A client limit (30 seconds, 8 per day) runs before the request. The function rate-limits again. Logs use category `feedback` and do not include the message or the token. A transport failure log includes the error's domain and code line.
+
+The function, its tests, and the deploy steps are in `functions/feedback-to-github/README.md`. Deploying it and creating `GITHUB_FEEDBACK_TOKEN` are not part of this package. Adding `FeedbackError.appCheck` and `FeedbackError.invalid` means a switch on `FeedbackError` has to handle those cases.
 
 ## Tests
 
