@@ -39,7 +39,8 @@ public final class KraigShare {
         verticalImage: (() -> Data?)? = nil,
         verticalClip: (() -> URL?)? = nil,
         file: ShareFile? = nil,
-        anchor: ShareAnchor = ShareAnchor()
+        anchor: ShareAnchor = ShareAnchor(),
+        campaign: ShareCampaign = .perDestination()
     ) {
         let card = image
         let payload = SharePayload(
@@ -50,7 +51,8 @@ public final class KraigShare {
             cardImage: { card() },
             verticalImage: verticalImage ?? { nil },
             verticalClip: verticalClip ?? { nil },
-            file: file
+            file: file,
+            campaign: campaign
         )
         share(payload: payload, anchor: anchor)
     }
@@ -64,7 +66,8 @@ public final class KraigShare {
         verticalImage: (() -> UIImage?)? = nil,
         verticalClip: (() -> URL?)? = nil,
         file: ShareFile? = nil,
-        anchor: ShareAnchor = ShareAnchor()
+        anchor: ShareAnchor = ShareAnchor(),
+        campaign: ShareCampaign = .perDestination()
     ) {
         let card = image
         share(
@@ -76,7 +79,8 @@ public final class KraigShare {
             verticalImage: verticalImage.map { provider in { provider()?.pngData() } },
             verticalClip: verticalClip,
             file: file,
-            anchor: anchor
+            anchor: anchor,
+            campaign: campaign
         )
     }
 

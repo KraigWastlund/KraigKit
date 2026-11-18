@@ -23,6 +23,10 @@ final class Swift5ShareTests: XCTestCase {
         XCTAssertEqual(route.destination, .whatsApp)
         XCTAssertEqual(route.format, .cardAndText)
         XCTAssertEqual(route.campaignToken, "share-whatsapp")
+        let settings = ShareCampaign.exact("settings_share")
+        XCTAssertEqual(builder.campaignToken(for: .messages, campaign: settings), "settings_share")
+        XCTAssertTrue(builder.universalLink(path: "/settings", destination: .mail, campaign: settings)?.query?.contains("ct=settings_share") == true)
+        XCTAssertTrue(builder.appStoreFallback(destination: .x, campaign: settings)?.query?.contains("ct=settings_share") == true)
         XCTAssertFalse(ShareActivityAvailability.offersInstagramStories(facebookAppID: nil, canOpenStories: true))
     }
 
