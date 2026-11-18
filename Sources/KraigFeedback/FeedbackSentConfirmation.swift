@@ -30,7 +30,7 @@ public struct FeedbackSentConfirmation: Equatable, Sendable {
 /// Runs the success confirmation: announce, wait, tell the app, then close.
 /// The view uses this. Tests pass their own wait and announce.
 enum FeedbackSentDismissal {
-    static func perform(
+    @MainActor static func perform(
         message: String,
         duration: TimeInterval,
         sleep: @MainActor (TimeInterval) async -> Void,
