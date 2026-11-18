@@ -1,4 +1,7 @@
 import KraigLogging
+import LinkPresentation
+import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import KraigShare
 
@@ -87,6 +90,85 @@ final class SharePayloadTests: XCTestCase {
         XCTAssertTrue(stored.contains("destination mail"))
         XCTAssertFalse(stored.contains("A sample image"))
         XCTAssertFalse(stored.contains("provider-token"))
+        XCTAssertFalse(stored.contains("sunday-loop.gpx"))
+        XCTAssertFalse(stored.contains("/tmp/ride"))
+    }
+
+    func testMessagesMetadataIsAttachedToTheSmartLinkItem() {
+        let payload = SharePayload(
+            title: "Sunday loop",
+            caption: "A ride",
+            path: "/ride/9",
+            altText: "Route card",
+            cardImage: { self.png }
+        )
+        let metadata = ShareLinkPreview.messagesMetadata(payload: payload, config: config)
+        XCTAssertEqual(metadata?.url?.host, "links.example.com")
+        XCTAssertEqual(metadata?.originalURL?.host, "links.example.com")
+        XCTAssertNotEqual(metadata?.url?.host, "apps.apple.com")
+        XCTAssertEqual(metadata?.title, "Sunday loop")
+        XCTAssertNotNil(metadata?.imageProvider)
+        XCTAssertNotNil(metadata?.iconProvider)
+
+        let source = ShareTextItemSource(payload: payload, config: config, session: ShareSession())
+        let controller = UIActivityViewController(activityItems: [" "], applicationActivities: nil)
+        let fromSource = source.activityViewControllerLinkMetadata(controller)
+        XCTAssertEqual(fromSource?.url, metadata?.url)
+        let item = source.activityViewController(controller, itemForActivityType: .message) as? URL
+        XCTAssertEqual(item, metadata?.url)
+    }
+
+    func testFileRidesWithMessagesAndMailAndIsOmittedElsewhere() {
+        let file = ShareFile(
+            fileURL: URL(fileURLWithPath: "/tmp/ride/sunday-loop.gpx"),
+            typeIdentifier: "com.topografix.gpx",
+            fallbackTypeIdentifier: "public.xml",
+            suggestedName: "/tmp/ride/sunday-loop.gpx"
+        )
+        XCTAssertEqual(file.resolvedSuggestedName, "sunday-loop.gpx")
+        if UTType("com.topografix.gpx") != nil {
+            XCTAssertEqual(file.resolvedTypeIdentifier, "com.topografix.gpx")
+        } else {
+            XCTAssertEqual(file.resolvedTypeIdentifier, "public.xml")
+        }
+        let unknown = ShareFile(
+            fileURL: URL(fileURLWithPath: "/tmp/ride/notes.xml"),
+            typeIdentifier: "com.example.not-a-real-uti",
+            fallbackTypeIdentifier: "public.xml"
+        )
+        XCTAssertEqual(unknown.resolvedTypeIdentifier, "public.xml")
+
+        XCTAssertTrue(ShareRouter.offersFile(for: .messages))
+        XCTAssertTrue(ShareRouter.offersFile(for: .mail))
+        XCTAssertTrue(ShareRouter.offersFile(for: .other))
+        XCTAssertFalse(ShareRouter.offersFile(for: .instagramStories))
+        XCTAssertFalse(ShareRouter.offersFile(for: .tiktok))
+        XCTAssertFalse(ShareRouter.offersFile(for: .photos))
+        XCTAssertFalse(ShareRouter.offersFile(for: .x))
+        XCTAssertFalse(ShareRouter.offersFile(for: .whatsApp))
+
+        let payload = SharePayload(
+            title: "Sunday loop",
+            caption: "A ride",
+            path: "/ride/9",
+            cardImage: { self.png },
+            file: file
+        )
+        let source = ShareFileItemSource(payload: payload, config: config, session: ShareSession())
+        let controller = UIActivityViewController(activityItems: [" "], applicationActivities: nil)
+        let messages = source.activityViewController(controller, itemForActivityType: .message) as? NSItemProvider
+        XCTAssertEqual(messages?.suggestedName, "sunday-loop.gpx")
+        XCTAssertEqual(
+            source.activityViewController(controller, dataTypeIdentifierForActivityType: .message),
+            file.resolvedTypeIdentifier
+        )
+        let mail = source.activityViewController(controller, itemForActivityType: .mail)
+        XCTAssertNotNil(mail)
+        let stories = source.activityViewController(
+            controller,
+            itemForActivityType: UIActivity.ActivityType(ShareRouter.instagramStoriesActivity)
+        )
+        XCTAssertNil(stories)
     }
 }
 

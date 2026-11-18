@@ -38,6 +38,7 @@ public final class KraigShare {
         altText: String = "",
         verticalImage: (() -> Data?)? = nil,
         verticalClip: (() -> URL?)? = nil,
+        file: ShareFile? = nil,
         anchor: ShareAnchor = ShareAnchor()
     ) {
         let card = image
@@ -48,7 +49,8 @@ public final class KraigShare {
             altText: altText,
             cardImage: { card() },
             verticalImage: verticalImage ?? { nil },
-            verticalClip: verticalClip ?? { nil }
+            verticalClip: verticalClip ?? { nil },
+            file: file
         )
         share(payload: payload, anchor: anchor)
     }
@@ -61,6 +63,7 @@ public final class KraigShare {
         altText: String = "",
         verticalImage: (() -> UIImage?)? = nil,
         verticalClip: (() -> URL?)? = nil,
+        file: ShareFile? = nil,
         anchor: ShareAnchor = ShareAnchor()
     ) {
         let card = image
@@ -72,6 +75,7 @@ public final class KraigShare {
             altText: altText,
             verticalImage: verticalImage.map { provider in { provider()?.pngData() } },
             verticalClip: verticalClip,
+            file: file,
             anchor: anchor
         )
     }
@@ -86,8 +90,12 @@ public final class KraigShare {
         let session = ShareSession()
         let imageSource = ShareImageItemSource(payload: payload, config: config, session: session)
         let textSource = ShareTextItemSource(payload: payload, config: config, session: session)
+        var activityItems: [Any] = [imageSource, textSource]
+        if payload.file != nil {
+            activityItems.append(ShareFileItemSource(payload: payload, config: config, session: session))
+        }
         let controller = UIActivityViewController(
-            activityItems: [imageSource, textSource],
+            activityItems: activityItems,
             applicationActivities: applicationActivities(for: payload)
         )
         if let popover = controller.popoverPresentationController {

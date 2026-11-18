@@ -1,6 +1,7 @@
 #if os(iOS)
 import LinkPresentation
 import UIKit
+import UniformTypeIdentifiers
 
 public struct ShareAnchor {
     public var sourceView: UIView?
@@ -64,19 +65,6 @@ final class ShareImageItemSource: NSObject, @MainActor UIActivityItemSource {
         return UIImage(data: data)
     }
 
-    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
-        let built = builtItem(for: UIActivity.ActivityType.message.rawValue)
-        guard built.usesLinkMetadata, let url = built.url else { return nil }
-        let metadata = LPLinkMetadata()
-        metadata.originalURL = url
-        metadata.url = url
-        metadata.title = built.title
-        if let data = built.imageData, let image = UIImage(data: data) {
-            metadata.imageProvider = NSItemProvider(object: image)
-        }
-        return metadata
-    }
-
     private func builtItem(for activityType: String?) -> ShareBuiltItem {
         let destination = ShareRouter.destination(forActivityType: activityType)
         let built = ShareItemBuilder.build(payload: payload, config: config, destination: destination)
@@ -115,11 +103,81 @@ final class ShareTextItemSource: NSObject, @MainActor UIActivityItemSource {
         return built.text
     }
 
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        ShareLinkPreview.messagesMetadata(payload: payload, config: config)
+    }
+
     func activityViewController(
         _ activityViewController: UIActivityViewController,
         subjectForActivityType activityType: UIActivity.ActivityType?
     ) -> String {
         payload.title
+    }
+}
+
+/// Custom Messages preview. It lives on the item source that returns the smart-link URL.
+/// `url` is that link, not a separately fetched App Store page, and both image providers carry the card.
+enum ShareLinkPreview {
+    static func messagesMetadata(payload: SharePayload, config: ShareLinkConfig) -> LPLinkMetadata? {
+        let built = ShareItemBuilder.build(payload: payload, config: config, destination: .messages)
+        guard built.usesLinkMetadata, let url = built.url else { return nil }
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = url
+        metadata.url = url
+        metadata.title = built.title
+        if let data = built.imageData, let image = UIImage(data: data) {
+            metadata.imageProvider = NSItemProvider(object: image)
+            metadata.iconProvider = NSItemProvider(object: image)
+        }
+        return metadata
+    }
+}
+
+/// File beside the card and the link. Destinations that cannot take a file get nil.
+@MainActor
+final class ShareFileItemSource: NSObject, @MainActor UIActivityItemSource {
+    private let payload: SharePayload
+    private let config: ShareLinkConfig
+    private let session: ShareSession
+
+    init(payload: SharePayload, config: ShareLinkConfig, session: ShareSession) {
+        self.payload = payload
+        self.config = config
+        self.session = session
+        super.init()
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        " "
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        let destination = ShareRouter.destination(forActivityType: activityType?.rawValue)
+        let built = ShareItemBuilder.build(payload: payload, config: config, destination: destination)
+        session.setRoute(built.route)
+        guard ShareRouter.offersFile(for: destination), let file = payload.file else { return nil }
+        let provider = NSItemProvider()
+        provider.suggestedName = file.resolvedSuggestedName
+        let typeIdentifier = file.resolvedTypeIdentifier
+        provider.registerFileRepresentation(forTypeIdentifier: typeIdentifier, fileOptions: [], visibility: .all) { completion in
+            completion(file.fileURL, false, nil)
+            return nil
+        }
+        return provider
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        let destination = ShareRouter.destination(forActivityType: activityType?.rawValue)
+        guard ShareRouter.offersFile(for: destination), let file = payload.file else {
+            return UTType.data.identifier
+        }
+        return file.resolvedTypeIdentifier
     }
 }
 
