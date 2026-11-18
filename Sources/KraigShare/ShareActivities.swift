@@ -117,6 +117,7 @@ final class ShareTextItemSource: NSObject, @MainActor UIActivityItemSource {
 
 /// Custom Messages preview. It lives on the item source that returns the smart-link URL.
 /// `url` is that link, not a separately fetched App Store page, and both image providers carry the card.
+@MainActor
 enum ShareLinkPreview {
     static func messagesMetadata(payload: SharePayload, config: ShareLinkConfig) -> LPLinkMetadata? {
         let built = ShareItemBuilder.build(payload: payload, config: config, destination: .messages)
