@@ -17,12 +17,7 @@ enum FeedbackLocalization {
         if fromApp != missing {
             return fromApp
         }
-        return String(
-            localized: String.LocalizationValue(stringLiteral: key),
-            defaultValue: String.LocalizationValue(stringLiteral: defaultValue),
-            bundle: moduleBundle,
-            comment: comment
-        )
+        return moduleBundle.localizedString(forKey: key, value: defaultValue, table: nil)
     }
 
     /// `argument` is inserted in place of `%@`. It is not passed through `String(format:)`,
