@@ -148,10 +148,36 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertNil(FeedbackFormStyle.system.messageBackground)
         XCTAssertNil(FeedbackFormStyle.system.footnote)
         XCTAssertEqual(FeedbackFormStyle.system.messageMinimumHeight, 120)
+        XCTAssertEqual(FeedbackFormStyle(messageMinimumHeight: 96).messageMinimumHeight, 96)
+        XCTAssertEqual(FeedbackFormLayout.horizontalPadding, 24)
+        XCTAssertEqual(FeedbackFormLayout.verticalPadding, 16)
+        XCTAssertEqual(FeedbackFormLayout.spacing, 12)
+        XCTAssertEqual(FeedbackFormLayout.messageFloor, 96)
         XCTAssertNil(FeedbackFormStyle.system.messageBorderColor)
         XCTAssertEqual(FeedbackFormStyle.system.messageBorderWidth, 1)
         XCTAssertEqual(FeedbackAccessibility.messageIdentifier, "kraigkit.feedback.message")
         XCTAssertEqual(FeedbackAccessibility.sendIdentifier, "kraigkit.feedback.send")
+    }
+
+    func testSimulatedAppCheckFailureDoesNotCall() async {
+        var calls = 0
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            simulateAppCheckFailure: true,
+            call: { _ in calls += 1 }
+        )
+        do {
+            try await transport.submit(samplePayload())
+            XCTFail("expected app check")
+        } catch let failure as FeedbackCallFailure {
+            XCTAssertEqual(failure.error, .appCheck)
+            XCTAssertEqual(failure.detail.error.domain, FeedbackFailureDetail.appCheckDomain)
+            XCTAssertEqual(failure.detail, CallableFeedbackTransport.simulatedAppCheckFailure().detail)
+        } catch {
+            XCTFail("unexpected error")
+        }
+        XCTAssertEqual(calls, 0)
     }
 
     func testDefaultSendFetchesAppCheckOnce() async {

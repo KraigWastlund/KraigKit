@@ -13,7 +13,8 @@ public struct FeedbackFormStyle: Equatable, Sendable {
     public var messageBackground: Color?
     /// Optional line under the status. Nil or empty hides it.
     public var footnote: String?
-    /// Minimum height of the message box. The default matches the previous 120 point box.
+    /// Stored so 0.2.6 call sites still compile. The form ignores this value.
+    /// The message box fills the sheet and its floor is ``FeedbackFormLayout/messageFloor`` (96 points).
     public var messageMinimumHeight: CGFloat
     /// Stroke around the message box. Nil uses the system separator.
     public var messageBorderColor: Color?
@@ -69,6 +70,15 @@ extension View {
 public enum FeedbackAccessibility {
     public static let messageIdentifier = "kraigkit.feedback.message"
     public static let sendIdentifier = "kraigkit.feedback.send"
+}
+
+/// Framing the kit owns. Apps do not set these.
+enum FeedbackFormLayout {
+    static let horizontalPadding: CGFloat = 24
+    static let verticalPadding: CGFloat = 16
+    static let spacing: CGFloat = 12
+    /// The message box never goes below this, and otherwise fills the sheet down to the safe area or the keyboard.
+    static let messageFloor: CGFloat = 96
 }
 
 /// A plain message box. Send is the top-right confirmation button. Labels are parameters so the app can replace the wording.
@@ -145,46 +155,8 @@ public struct FeedbackFormView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(messagePrompt)
-                        .foregroundStyle(style.foreground ?? .primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    TextEditor(text: Binding(
-                        get: { sender.draft },
-                        set: { sender.updateDraft($0) }
-                    ))
-                    .foregroundStyle(style.foreground ?? .primary)
-                    .scrollContentBackground(style.messageBackground == nil ? .automatic : .hidden)
-                    .background(style.messageBackground ?? Color.clear)
-                    .frame(minHeight: style.messageMinimumHeight)
-                    .overlay {
-                        messageBorder
-                    }
-                    .accessibilityIdentifier(FeedbackAccessibility.messageIdentifier)
-                    .accessibilityLabel(messagePrompt)
-                    Text(statusText(sender.status))
-                        .font(.subheadline)
-                        .foregroundStyle(style.secondary ?? .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let detail = sender.failureDetail, Self.showsErrorCode(sender.status) {
-                        Text(detail.localizedCodeLine)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(style.secondary ?? .secondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let footnote = style.footnote, !footnote.isEmpty {
-                        Text(footnote)
-                            .font(.footnote)
-                            .foregroundStyle(style.secondary ?? .secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    footnoteContent
-                }
-                .padding()
-            }
+            formColumn
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay {
                 if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
@@ -211,6 +183,56 @@ public struct FeedbackFormView: View {
         .onDisappear {
             confirmationTask?.cancel()
         }
+    }
+
+    /// The message box fills leftover height down to the safe area, or the keyboard, and never shorter than ``FeedbackFormLayout/messageFloor``.
+    private var messageBox: some View {
+        TextEditor(text: Binding(
+            get: { sender.draft },
+            set: { sender.updateDraft($0) }
+        ))
+        .foregroundStyle(style.foreground ?? .primary)
+        .scrollContentBackground(style.messageBackground == nil ? .automatic : .hidden)
+        .background(style.messageBackground ?? Color.clear)
+        .frame(minHeight: FeedbackFormLayout.messageFloor, maxHeight: .infinity)
+        .overlay {
+            messageBorder
+        }
+        .accessibilityIdentifier(FeedbackAccessibility.messageIdentifier)
+        .accessibilityLabel(messagePrompt)
+    }
+
+    private var formColumn: some View {
+        let status = statusText(sender.status)
+        return VStack(alignment: .leading, spacing: FeedbackFormLayout.spacing) {
+            Text(messagePrompt)
+                .foregroundStyle(style.foreground ?? .primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            messageBox
+            if !status.isEmpty {
+                Text(status)
+                    .font(.subheadline)
+                    .foregroundStyle(style.secondary ?? .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let detail = sender.failureDetail, Self.showsErrorCode(sender.status) {
+                Text(detail.localizedCodeLine)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(style.secondary ?? .secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let footnote = style.footnote, !footnote.isEmpty {
+                Text(footnote)
+                    .font(.footnote)
+                    .foregroundStyle(style.secondary ?? .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            footnoteContent
+        }
+        .padding(.horizontal, FeedbackFormLayout.horizontalPadding)
+        .padding(.vertical, FeedbackFormLayout.verticalPadding)
     }
 
     static func showsErrorCode(_ status: FeedbackFormStatus) -> Bool {

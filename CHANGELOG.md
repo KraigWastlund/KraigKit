@@ -1,6 +1,11 @@
 # Changelog
 
-Versions follow the tags. 0.2.7 is the unreleased work on top of 0.2.6.
+Versions follow the tags. 0.2.8 is the unreleased work on top of 0.2.7.
+
+## 0.2.8
+
+- The feedback message box fills the sheet down to the safe area or the keyboard, and never shorter than 96 points. A visible status line shrinks the box. Framing is fixed: 24 point horizontal padding, 16 point vertical padding, 12 point spacing. `messageMinimumHeight` is still accepted and is ignored.
+- `appCheckTokens` and `limitedUseToken` are deprecated and are not called. `simulateAppCheckFailure` throws `.appCheck` before the callable so tests can exercise that failure.
 
 ## 0.2.7
 
