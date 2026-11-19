@@ -59,6 +59,18 @@ final class WhatsNewTrackerTests: XCTestCase {
         XCTAssertNil(WhatsNewStyle.system.background)
         XCTAssertNil(WhatsNewStyle.system.foreground)
         XCTAssertNil(WhatsNewStyle.system.secondary)
+        XCTAssertNil(WhatsNewStyle.system.rowBackground)
+        XCTAssertEqual(WhatsNewStyle.system.iconWidth, 28)
+        XCTAssertNil(WhatsNewStyle.system.versionBadgeFont)
+        XCTAssertNil(WhatsNewStyle.system.versionBadgeForeground)
+        XCTAssertNil(WhatsNewStyle.system.versionBadgeBackground)
+        let sheetColor = Color.gray
+        let rowColor = Color.white
+        XCTAssertEqual(WhatsNewView.rowBackground(for: WhatsNewStyle(background: sheetColor)), sheetColor)
+        XCTAssertEqual(
+            WhatsNewView.rowBackground(for: WhatsNewStyle(background: sheetColor, rowBackground: rowColor)),
+            rowColor
+        )
         _ = view.whatsNewStyle(WhatsNewStyle(tint: Color.accentColor))
         XCTAssertFalse(view.showsCustomHeader)
         XCTAssertFalse(WhatsNewView.hidesSystemScrollBackground(.system))

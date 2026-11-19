@@ -4,15 +4,41 @@ import SwiftUI
 /// The kit does not choose an app's tint or background.
 public struct WhatsNewStyle: Equatable, Sendable {
     public var tint: Color?
+    /// Sheet background. Nil keeps the system sheet.
     public var background: Color?
     public var foreground: Color?
     public var secondary: Color?
+    /// Row or card fill. Nil uses ``background`` when that is set, otherwise the system row.
+    public var rowBackground: Color?
+    /// Width reserved for an item icon so titles line up. Used when any item has an icon.
+    public var iconWidth: CGFloat
+    /// Font for ``WhatsNewView``'s version badge. Nil uses a caption.
+    public var versionBadgeFont: Font?
+    /// Badge text color. Nil uses ``secondary``.
+    public var versionBadgeForeground: Color?
+    /// Capsule fill behind the badge. Nil draws no capsule.
+    public var versionBadgeBackground: Color?
 
-    public init(tint: Color? = nil, background: Color? = nil, foreground: Color? = nil, secondary: Color? = nil) {
+    public init(
+        tint: Color? = nil,
+        background: Color? = nil,
+        foreground: Color? = nil,
+        secondary: Color? = nil,
+        rowBackground: Color? = nil,
+        iconWidth: CGFloat = 28,
+        versionBadgeFont: Font? = nil,
+        versionBadgeForeground: Color? = nil,
+        versionBadgeBackground: Color? = nil
+    ) {
         self.tint = tint
         self.background = background
         self.foreground = foreground
         self.secondary = secondary
+        self.rowBackground = rowBackground
+        self.iconWidth = iconWidth
+        self.versionBadgeFont = versionBadgeFont
+        self.versionBadgeForeground = versionBadgeForeground
+        self.versionBadgeBackground = versionBadgeBackground
     }
 
     public static let system = WhatsNewStyle()
@@ -98,8 +124,15 @@ public struct WhatsNewView: View {
                             }
                             if let versionBadge {
                                 Text(versionBadge)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(style.secondary ?? .secondary)
+                                    .font(style.versionBadgeFont ?? .caption.weight(.semibold))
+                                    .foregroundStyle(style.versionBadgeForeground ?? style.secondary ?? .secondary)
+                                    .padding(.horizontal, style.versionBadgeBackground == nil ? 0 : 8)
+                                    .padding(.vertical, style.versionBadgeBackground == nil ? 0 : 2)
+                                    .background {
+                                        if let capsule = style.versionBadgeBackground {
+                                            Capsule().fill(capsule)
+                                        }
+                                    }
                             }
                         }
                     }
@@ -124,6 +157,7 @@ public struct WhatsNewView: View {
         ForEach(items) { item in
             HStack(alignment: .top, spacing: 12) {
                 itemIcon(item)
+                    .frame(width: reservesIconColumn ? style.iconWidth : nil, alignment: .center)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .foregroundStyle(style.foreground ?? .primary)
@@ -134,12 +168,21 @@ public struct WhatsNewView: View {
                     }
                 }
             }
-            .modifier(OptionalRowBackground(color: style.background))
+            .modifier(OptionalRowBackground(color: Self.rowBackground(for: style)))
         }
     }
 
     static func hidesSystemScrollBackground(_ style: WhatsNewStyle) -> Bool {
         style.background != nil
+    }
+
+    /// Nil keeps the system row. A row color wins; otherwise a sheet background still fills the row, as before.
+    static func rowBackground(for style: WhatsNewStyle) -> Color? {
+        style.rowBackground ?? style.background
+    }
+
+    private var reservesIconColumn: Bool {
+        items.contains { $0.symbolName != nil || $0.icon != nil }
     }
 
     @ViewBuilder

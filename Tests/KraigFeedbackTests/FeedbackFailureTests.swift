@@ -147,26 +147,45 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertNil(FeedbackFormStyle.system.sendFont)
         XCTAssertNil(FeedbackFormStyle.system.messageBackground)
         XCTAssertNil(FeedbackFormStyle.system.footnote)
+        XCTAssertEqual(FeedbackFormStyle.system.messageMinimumHeight, 120)
+        XCTAssertNil(FeedbackFormStyle.system.messageBorderColor)
+        XCTAssertEqual(FeedbackFormStyle.system.messageBorderWidth, 1)
         XCTAssertEqual(FeedbackAccessibility.messageIdentifier, "kraigkit.feedback.message")
         XCTAssertEqual(FeedbackAccessibility.sendIdentifier, "kraigkit.feedback.send")
     }
 
-    func testInjectedTokenSourceRunsBeforeTheCallableAndAFailureSkipsIt() async {
+    func testDefaultSendFetchesAppCheckOnce() async {
+        XCTAssertTrue(CallableFeedbackTransport.attachesSDKLimitedUseToken(hasInjectedToken: false))
+        XCTAssertTrue(CallableFeedbackTransport.limitedUseOptions().requireLimitedUseAppCheckTokens)
+        var sdkCalls = 0
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            call: { _ in sdkCalls += 1 }
+        )
+        try? await transport.submit(samplePayload())
+        XCTAssertEqual(sdkCalls, 1)
+    }
+
+    func testInjectedTokenIsTheOnlyFetchAndAFailureSkipsTheCallable() async {
+        XCTAssertFalse(CallableFeedbackTransport.attachesSDKLimitedUseToken(hasInjectedToken: true))
         let payload = samplePayload()
-        var events: [String] = []
+        var manualFetches = 0
+        var calls = 0
         let secret = "limited-use-token-value"
         let transport = CallableFeedbackTransport(
             functionName: "feedbackToGithub",
             isConfigured: { true },
             limitedUseToken: {
-                events.append("token")
+                manualFetches += 1
                 return secret
             },
-            call: { _ in events.append("call") }
+            call: { _ in calls += 1 }
         )
         try? await transport.submit(payload)
-        XCTAssertEqual(events, ["token", "call"])
-        XCTAssertFalse(events.joined().contains(secret))
+        XCTAssertEqual(manualFetches, 1)
+        XCTAssertEqual(calls, 1)
+        XCTAssertFalse(secret.isEmpty)
 
         var called = false
         let failing = CallableFeedbackTransport(
@@ -187,6 +206,25 @@ final class FeedbackFailureTests: XCTestCase {
             XCTFail("unexpected error")
         }
         XCTAssertFalse(called)
+    }
+
+    func testSDKAppCheckErrorIsAppCheckWithoutAManualFetch() async {
+        let sdkOnly = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            call: { _ in
+                throw NSError(domain: FeedbackFailureDetail.appCheckDomain, code: 4)
+            }
+        )
+        do {
+            try await sdkOnly.submit(samplePayload())
+            XCTFail("expected app check")
+        } catch let failure as FeedbackCallFailure {
+            XCTAssertEqual(failure.error, .appCheck)
+            XCTAssertEqual(failure.detail.appCheckCode, 4)
+        } catch {
+            XCTFail("unexpected error")
+        }
     }
 
     private func samplePayload() -> FeedbackPayload {

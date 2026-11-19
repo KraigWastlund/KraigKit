@@ -13,6 +13,12 @@ public struct FeedbackFormStyle: Equatable, Sendable {
     public var messageBackground: Color?
     /// Optional line under the status. Nil or empty hides it.
     public var footnote: String?
+    /// Minimum height of the message box. The default matches the previous 120 point box.
+    public var messageMinimumHeight: CGFloat
+    /// Stroke around the message box. Nil uses the system separator.
+    public var messageBorderColor: Color?
+    /// Stroke width around the message box. The default is 1.
+    public var messageBorderWidth: CGFloat
 
     public init(
         tint: Color? = nil,
@@ -21,7 +27,10 @@ public struct FeedbackFormStyle: Equatable, Sendable {
         secondary: Color? = nil,
         sendFont: Font? = nil,
         messageBackground: Color? = nil,
-        footnote: String? = nil
+        footnote: String? = nil,
+        messageMinimumHeight: CGFloat = 120,
+        messageBorderColor: Color? = nil,
+        messageBorderWidth: CGFloat = 1
     ) {
         self.tint = tint
         self.background = background
@@ -30,6 +39,9 @@ public struct FeedbackFormStyle: Equatable, Sendable {
         self.sendFont = sendFont
         self.messageBackground = messageBackground
         self.footnote = footnote
+        self.messageMinimumHeight = messageMinimumHeight
+        self.messageBorderColor = messageBorderColor
+        self.messageBorderWidth = messageBorderWidth
     }
 
     public static let system = FeedbackFormStyle()
@@ -146,10 +158,9 @@ public struct FeedbackFormView: View {
                     .foregroundStyle(style.foreground ?? .primary)
                     .scrollContentBackground(style.messageBackground == nil ? .automatic : .hidden)
                     .background(style.messageBackground ?? Color.clear)
-                    .frame(minHeight: 120)
+                    .frame(minHeight: style.messageMinimumHeight)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(.separator)
+                        messageBorder
                     }
                     .accessibilityIdentifier(FeedbackAccessibility.messageIdentifier)
                     .accessibilityLabel(messagePrompt)
@@ -205,6 +216,17 @@ public struct FeedbackFormView: View {
     static func showsErrorCode(_ status: FeedbackFormStatus) -> Bool {
         if case .failed = status { return true }
         return false
+    }
+
+    private var messageBorder: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return Group {
+            if let color = style.messageBorderColor {
+                shape.stroke(color, lineWidth: style.messageBorderWidth)
+            } else {
+                shape.stroke(.separator, lineWidth: style.messageBorderWidth)
+            }
+        }
     }
 
     static func showsSentConfirmation(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {

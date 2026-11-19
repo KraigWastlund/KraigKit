@@ -22,21 +22,39 @@ public final class FirebaseLimitedUseAppCheckToken: FeedbackAppCheckTokenProvidi
 }
 
 /// Calls the `feedbackToGithub` callable in the app's Firebase project.
-/// Every call is created with ``HTTPSCallableOptions/requireLimitedUseAppCheckTokens`` so the
-/// Functions SDK attaches a fresh limited-use App Check token. A cached token is consumed by the
-/// function and refused from the second send on.
+/// The default send uses ``HTTPSCallableOptions/requireLimitedUseAppCheckTokens`` so the
+/// Functions SDK does the one limited-use App Check fetch. An injected token source is that
+/// one fetch instead, and the SDK is not asked for another limited-use token.
 /// If Firebase is not configured, or the function is not deployed, this throws and does not crash.
 @MainActor
 public final class CallableFeedbackTransport: FeedbackTransport {
     public let functionName: String
 
     private let isConfigured: @MainActor () -> Bool
-    private let limitedUseToken: @MainActor () async throws -> String
+    /// Set only when the app injects a token source. Nil means the Functions SDK fetches the one limited-use token.
+    private let limitedUseToken: (@MainActor () async throws -> String)?
     private let call: @MainActor (FeedbackPayload) async throws -> Void
 
+    /// The SDK fetches the one limited-use token (`requireLimitedUseAppCheckTokens`).
+    public convenience init(functionName: String = "feedbackToGithub") {
+        self.init(
+            functionName: functionName,
+            isConfigured: { FirebaseApp.app() != nil },
+            limitedUseToken: nil,
+            call: { payload in
+                let callable = Self.makeCallable(
+                    named: functionName,
+                    sdkLimitedUseToken: Self.attachesSDKLimitedUseToken(hasInjectedToken: false)
+                )
+                _ = try await callable.call(payload.wire)
+            }
+        )
+    }
+
+    /// Uses this provider for the one App Check fetch. The SDK is not asked for a second limited-use token.
     public convenience init(
         functionName: String = "feedbackToGithub",
-        appCheckTokens: any FeedbackAppCheckTokenProviding = FirebaseLimitedUseAppCheckToken()
+        appCheckTokens: any FeedbackAppCheckTokenProviding
     ) {
         let tokens = appCheckTokens
         self.init(
@@ -55,9 +73,9 @@ public final class CallableFeedbackTransport: FeedbackTransport {
             isConfigured: { FirebaseApp.app() != nil },
             limitedUseToken: limitedUseToken,
             call: { payload in
-                let callable = Functions.functions().httpsCallable(
-                    functionName,
-                    options: Self.limitedUseOptions()
+                let callable = Self.makeCallable(
+                    named: functionName,
+                    sdkLimitedUseToken: Self.attachesSDKLimitedUseToken(hasInjectedToken: true)
                 )
                 _ = try await callable.call(payload.wire)
             }
@@ -65,10 +83,11 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     }
 
     /// Tests pass `isConfigured` and `call` so they can classify errors without a Firebase app.
+    /// `limitedUseToken` nil is the default send: the callable is the only App Check fetch.
     init(
         functionName: String,
         isConfigured: @escaping @MainActor () -> Bool,
-        limitedUseToken: @escaping @MainActor () async throws -> String = { "" },
+        limitedUseToken: (@MainActor () async throws -> String)? = nil,
         call: @escaping @MainActor (FeedbackPayload) async throws -> Void
     ) {
         self.functionName = functionName
@@ -77,24 +96,37 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         self.call = call
     }
 
-    /// The options used for every send. Limited-use tokens are required.
+    /// The options used when the SDK fetches the limited-use token.
     static func limitedUseOptions() -> HTTPSCallableOptions {
         HTTPSCallableOptions(requireLimitedUseAppCheckTokens: true)
+    }
+
+    /// True when this send should ask the SDK for a limited-use token. False when the app already supplied one fetch.
+    static func attachesSDKLimitedUseToken(hasInjectedToken: Bool) -> Bool {
+        !hasInjectedToken
+    }
+
+    static func makeCallable(named name: String, sdkLimitedUseToken: Bool) -> HTTPSCallable {
+        if sdkLimitedUseToken {
+            return Functions.functions().httpsCallable(name, options: limitedUseOptions())
+        }
+        return Functions.functions().httpsCallable(name)
     }
 
     public func submit(_ payload: FeedbackPayload) async throws {
         guard isConfigured() else {
             throw FeedbackError.notConfigured
         }
-        do {
-            // The string is discarded. The callable still attaches the SDK's limited-use token.
-            // A thrown fetch error is classified, and the token is never logged.
-            _ = try await limitedUseToken()
-        } catch let error as FeedbackError {
-            throw error
-        } catch {
-            let classified = FeedbackFailureDetail.classify(error)
-            throw FeedbackCallFailure(error: classified.error, detail: classified.detail)
+        if let limitedUseToken {
+            do {
+                // One fetch. The string is not logged and the SDK is not asked for another limited-use token.
+                _ = try await limitedUseToken()
+            } catch let error as FeedbackError {
+                throw error
+            } catch {
+                let classified = FeedbackFailureDetail.classify(error)
+                throw FeedbackCallFailure(error: classified.error, detail: classified.detail)
+            }
         }
         do {
             try await call(payload)

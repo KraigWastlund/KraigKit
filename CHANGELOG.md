@@ -1,6 +1,14 @@
 # Changelog
 
-Versions follow the tags. 0.2.5 is the unreleased work on top of 0.2.4.
+Versions follow the tags. 0.2.6 is the unreleased work on top of 0.2.5.
+
+## 0.2.6
+
+- A feedback send fetches one App Check token. The default path lets the Functions SDK fetch the limited-use token. An injected `appCheckTokens` or `limitedUseToken` is that one fetch, and the SDK is not asked for a second limited-use token. A thrown fetch is still `.appCheck`.
+- `WhatsNewStyle.rowBackground` fills rows separately from the sheet background. Nil keeps the previous row color.
+- Item icons use `iconWidth` (default 28) when any item has an icon, so titles line up.
+- The version badge can set `versionBadgeFont`, `versionBadgeForeground`, and `versionBadgeBackground`. A background draws a capsule.
+- `FeedbackFormStyle` adds `messageMinimumHeight` (default 120), `messageBorderColor` (nil is the separator), and `messageBorderWidth` (default 1).
 
 ## 0.2.5
 
