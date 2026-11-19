@@ -44,7 +44,6 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         self.init(
             functionName: functionName,
             isConfigured: { FirebaseApp.app() != nil },
-            hasInjectedTokenSource: false,
             call: { payload in
                 let callable = Self.makeCallable(
                     named: functionName,
@@ -65,7 +64,6 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         self.init(
             functionName: functionName,
             isConfigured: { FirebaseApp.app() != nil },
-            hasInjectedTokenSource: true,
             call: { payload in
                 let callable = Self.makeCallable(
                     named: functionName,
@@ -86,7 +84,6 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         self.init(
             functionName: functionName,
             isConfigured: { FirebaseApp.app() != nil },
-            hasInjectedTokenSource: true,
             call: { payload in
                 let callable = Self.makeCallable(
                     named: functionName,
