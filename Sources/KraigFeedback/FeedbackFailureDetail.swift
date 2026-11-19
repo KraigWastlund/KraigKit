@@ -64,11 +64,13 @@ public struct FeedbackFailureDetail: Equatable, Sendable {
         return parts.joined(separator: ", ")
     }
 
-    /// The small line under a failed send. The prefix is the localized text. ``codeLine`` is not translated.
+    /// The small line under a failed send. The prefix is localized (`Error code: %@` in the app catalog, then the module catalog). ``codeLine`` is not translated.
     public var localizedCodeLine: String {
-        String(
-            localized: "Error code: \(codeLine)",
-            comment: "Small line under a failed feedback send. The inserted text is error domains and numeric codes only, never the message or a token."
+        FeedbackLocalization.format(
+            "Error code: %@",
+            default: "Error code: %@",
+            comment: "Small line under a failed feedback send. %@ is error domains and numeric codes only, never the message or a token.",
+            codeLine
         )
     }
 

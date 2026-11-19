@@ -23,9 +23,9 @@ final class LiveFirebaseConfiguring: FirebaseConfiguring {
 
 /// Configures Firebase when `GoogleService-Info.plist` is in the bundle, and never twice.
 ///
-/// The app installs its App Check provider factory in `installAppCheckProvider`. This type
-/// does not choose a provider. The closure runs only on the path that is about to configure,
-/// and it runs before `FirebaseApp.configure()`.
+/// The app installs its App Check provider factory in `installAppCheckProvider`. Pass
+/// `useKraigAppCheck: true` to install ``KraigAppCheck`` when that closure is nil. The chosen
+/// closure runs only on the path that is about to configure, and it runs before `FirebaseApp.configure()`.
 ///
 /// Apply the Crashlytics collection policy after this returns. A policy set earlier is held until Firebase is configured.
 @MainActor
@@ -43,14 +43,29 @@ public enum FirebaseBootstrap {
     public static func configureIfPossible(
         bundle: Bundle = .main,
         installAppCheckProvider: (@MainActor () -> Void)? = nil,
+        useKraigAppCheck: Bool = false,
         log: Log? = nil
     ) -> Bool {
         configureIfPossible(
             hasConfiguration: hasConfiguration(bundle: bundle),
             client: LiveFirebaseConfiguring(),
-            installAppCheckProvider: installAppCheckProvider,
+            installAppCheckProvider: resolvedAppCheckInstaller(
+                custom: installAppCheckProvider,
+                useKraigAppCheck: useKraigAppCheck
+            ),
             log: log
         )
+    }
+
+    /// The app's closure wins. Otherwise `useKraigAppCheck` installs ``KraigAppCheck`` before configure.
+    static func resolvedAppCheckInstaller(
+        custom: (@MainActor () -> Void)?,
+        useKraigAppCheck: Bool,
+        installDefault: @escaping @MainActor () -> Void = { KraigAppCheck.installDefaultFactory() }
+    ) -> (@MainActor () -> Void)? {
+        if let custom { return custom }
+        guard useKraigAppCheck else { return nil }
+        return installDefault
     }
 
     /// Same decision as the bundle method, with the plist check and the Firebase client injected.

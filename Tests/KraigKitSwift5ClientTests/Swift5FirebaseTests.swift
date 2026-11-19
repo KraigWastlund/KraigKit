@@ -8,6 +8,7 @@ final class Swift5FirebaseTests: XCTestCase {
         let bundle = Bundle(for: Swift5FirebaseTests.self)
         XCTAssertFalse(FirebaseBootstrap.hasConfiguration(bundle: bundle))
         XCTAssertEqual(FirebaseBootstrap.plistResourceName, "GoogleService-Info")
+        XCTAssertEqual(KraigAppCheck.providerKind(isDebugBuild: false, isSimulator: false), .appAttestWithDeviceCheckFallback)
 
         let log = Log(subsystem: "client.test", minimumLevel: .debug)
         let client = Swift5FakeFirebase()

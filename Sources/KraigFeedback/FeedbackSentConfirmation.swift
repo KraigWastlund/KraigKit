@@ -18,10 +18,11 @@ public struct FeedbackSentConfirmation: Equatable, Sendable {
         FeedbackSentConfirmation()
     }
 
-    /// Localized "Thanks! Feedback sent."
+    /// Localized "Thanks! Feedback sent." The app's catalog wins when it has this key; otherwise the module catalog is used.
     public static var defaultMessage: String {
-        String(
-            localized: "Thanks! Feedback sent.",
+        FeedbackLocalization.string(
+            "Thanks! Feedback sent.",
+            default: "Thanks! Feedback sent.",
             comment: "Brief confirmation after feedback is sent. Shown with a checkmark, then the sheet closes."
         )
     }

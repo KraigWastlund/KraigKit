@@ -60,5 +60,14 @@ final class WhatsNewTrackerTests: XCTestCase {
         XCTAssertNil(WhatsNewStyle.system.foreground)
         XCTAssertNil(WhatsNewStyle.system.secondary)
         _ = view.whatsNewStyle(WhatsNewStyle(tint: Color.accentColor))
+        XCTAssertFalse(view.showsCustomHeader)
+        XCTAssertFalse(WhatsNewView.hidesSystemScrollBackground(.system))
+        XCTAssertTrue(WhatsNewView.hidesSystemScrollBackground(WhatsNewStyle(background: Color.gray)))
+
+        let iconItem = WhatsNewItem(id: "2", title: "Icon", symbolName: "star", iconColor: Color.red)
+        XCTAssertEqual(iconItem.symbolName, "star")
+        XCTAssertNil(iconItem.icon)
+        let headed = WhatsNewView(items: [iconItem], versionBadge: "1.2", header: { Text("Hello") })
+        XCTAssertTrue(headed.showsCustomHeader)
     }
 }

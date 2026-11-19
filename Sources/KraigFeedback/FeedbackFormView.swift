@@ -7,12 +7,29 @@ public struct FeedbackFormStyle: Equatable, Sendable {
     public var background: Color?
     public var foreground: Color?
     public var secondary: Color?
+    /// Font for the Send button. Nil keeps the system font.
+    public var sendFont: Font?
+    /// Fill behind the message box. Nil keeps the system text editor background.
+    public var messageBackground: Color?
+    /// Optional line under the status. Nil or empty hides it.
+    public var footnote: String?
 
-    public init(tint: Color? = nil, background: Color? = nil, foreground: Color? = nil, secondary: Color? = nil) {
+    public init(
+        tint: Color? = nil,
+        background: Color? = nil,
+        foreground: Color? = nil,
+        secondary: Color? = nil,
+        sendFont: Font? = nil,
+        messageBackground: Color? = nil,
+        footnote: String? = nil
+    ) {
         self.tint = tint
         self.background = background
         self.foreground = foreground
         self.secondary = secondary
+        self.sendFont = sendFont
+        self.messageBackground = messageBackground
+        self.footnote = footnote
     }
 
     public static let system = FeedbackFormStyle()
@@ -36,6 +53,12 @@ extension View {
     }
 }
 
+/// Accessibility identifiers for the feedback form. UI tests can look these up.
+public enum FeedbackAccessibility {
+    public static let messageIdentifier = "kraigkit.feedback.message"
+    public static let sendIdentifier = "kraigkit.feedback.send"
+}
+
 /// A plain message box. Send is the top-right confirmation button. Labels are parameters so the app can replace the wording.
 /// Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button.
 /// After a successful send, a checkmark and ``FeedbackSentConfirmation/message`` stay up for ``FeedbackSentConfirmation/duration``,
@@ -53,6 +76,7 @@ public struct FeedbackFormView: View {
     private let onSent: (@MainActor () -> Void)?
     private let sleep: @MainActor (TimeInterval) async -> Void
     private let announce: @MainActor (String) async -> Void
+    private let footnoteContent: AnyView
 
     public init(
         sender: FeedbackSender,
@@ -61,7 +85,8 @@ public struct FeedbackFormView: View {
         sendTitle: String = "Send",
         statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText,
         sentConfirmation: FeedbackSentConfirmation? = .standard,
-        onSent: (@MainActor () -> Void)? = nil
+        onSent: (@MainActor () -> Void)? = nil,
+        @ViewBuilder footnote: () -> some View = { EmptyView() }
     ) {
         self.init(
             sender: sender,
@@ -76,7 +101,8 @@ public struct FeedbackFormView: View {
             },
             announce: { message in
                 await AccessibilityNotification.Announcement(message).post()
-            }
+            },
+            footnote: footnote
         )
     }
 
@@ -90,7 +116,8 @@ public struct FeedbackFormView: View {
         sentConfirmation: FeedbackSentConfirmation? = .standard,
         onSent: (@MainActor () -> Void)? = nil,
         sleep: @escaping @MainActor (TimeInterval) async -> Void,
-        announce: @escaping @MainActor (String) async -> Void
+        announce: @escaping @MainActor (String) async -> Void,
+        @ViewBuilder footnote: () -> some View = { EmptyView() }
     ) {
         self.sender = sender
         self.title = title
@@ -101,34 +128,52 @@ public struct FeedbackFormView: View {
         self.onSent = onSent
         self.sleep = sleep
         self.announce = announce
+        self.footnoteContent = AnyView(footnote())
     }
 
     public var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(messagePrompt)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(messagePrompt)
+                        .foregroundStyle(style.foreground ?? .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TextEditor(text: Binding(
+                        get: { sender.draft },
+                        set: { sender.updateDraft($0) }
+                    ))
                     .foregroundStyle(style.foreground ?? .primary)
-                TextEditor(text: Binding(
-                    get: { sender.draft },
-                    set: { sender.updateDraft($0) }
-                ))
-                .foregroundStyle(style.foreground ?? .primary)
-                .frame(minHeight: 120)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(.separator)
-                }
-                Text(statusText(sender.status))
-                    .font(.subheadline)
-                    .foregroundStyle(style.secondary ?? .secondary)
-                if let detail = sender.failureDetail, Self.showsErrorCode(sender.status) {
-                    Text(detail.localizedCodeLine)
-                        .font(.caption2.monospaced())
+                    .scrollContentBackground(style.messageBackground == nil ? .automatic : .hidden)
+                    .background(style.messageBackground ?? Color.clear)
+                    .frame(minHeight: 120)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(.separator)
+                    }
+                    .accessibilityIdentifier(FeedbackAccessibility.messageIdentifier)
+                    .accessibilityLabel(messagePrompt)
+                    Text(statusText(sender.status))
+                        .font(.subheadline)
                         .foregroundStyle(style.secondary ?? .secondary)
-                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail = sender.failureDetail, Self.showsErrorCode(sender.status) {
+                        Text(detail.localizedCodeLine)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(style.secondary ?? .secondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let footnote = style.footnote, !footnote.isEmpty {
+                        Text(footnote)
+                            .font(.footnote)
+                            .foregroundStyle(style.secondary ?? .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    footnoteContent
                 }
+                .padding()
             }
-            .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay {
                 if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
@@ -141,7 +186,10 @@ public struct FeedbackFormView: View {
                     Button(sendTitle) {
                         Task { await sender.submit() }
                     }
+                    .font(style.sendFont)
                     .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation))
+                    .accessibilityIdentifier(FeedbackAccessibility.sendIdentifier)
+                    .accessibilityLabel(sendTitle)
                 }
             }
         }

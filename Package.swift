@@ -8,6 +8,7 @@ import PackageDescription
 // that dependency needs a SwiftPM that understands tools 6.2 (Xcode 26 on CI).
 let package = Package(
     name: "KraigKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
         .macOS(.v14),
@@ -56,6 +57,7 @@ let package = Package(
             dependencies: [
                 "KraigLogging",
                 .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
+                .product(name: "FirebaseAppCheck", package: "firebase-ios-sdk"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -90,7 +92,11 @@ let package = Package(
             dependencies: [
                 "KraigLogging",
                 .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
+                .product(name: "FirebaseAppCheck", package: "firebase-ios-sdk"),
                 .product(name: "FirebaseFunctions", package: "firebase-ios-sdk"),
+            ],
+            resources: [
+                .process("Resources"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
