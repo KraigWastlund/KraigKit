@@ -441,7 +441,7 @@ After a successful send the form shows a checkmark and `Thanks! Feedback sent.` 
 
 `Thanks! Feedback sent.` and `Error code: %@` are in the module string catalog. The app's catalog is checked first, so an app can override those keys. `FeedbackFormStyle` can set `sendFont`, `messageBackground`, `footnote`, `messageMinimumHeight` (default 120), `messageBorderColor` (nil is the system separator), and `messageBorderWidth` (default 1). The message prompt wraps instead of truncating when the keyboard is up. The message box identifier is `kraigkit.feedback.message` and Send is `kraigkit.feedback.send`.
 
-`CallableFeedbackTransport()` asks the Functions SDK for one limited-use token (`requireLimitedUseAppCheckTokens`). It does not fetch a second token first. Pass `appCheckTokens` or `limitedUseToken` to do that one fetch yourself; the SDK is not asked for another limited-use token. The token string is not logged. A thrown fetch, including an App Check error from the SDK, is `.appCheck` and the callable is not run.
+`CallableFeedbackTransport()` asks the Functions SDK for one limited-use token (`requireLimitedUseAppCheckTokens`) and sends that token. `httpsCallable` cannot attach a token you already fetched, so `appCheckTokens` and `limitedUseToken` are not called. Passing them does not add a second fetch. An App Check error from the SDK call is still `.appCheck`.
 
 ```swift
 .sheet(isPresented: $showFeedback) {

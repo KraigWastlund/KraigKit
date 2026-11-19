@@ -50,7 +50,44 @@ Each project needs a Firestore database in Native mode with database id `(defaul
 
 The function's compute default service account (`PROJECT_NUMBER-compute@developer.gserviceaccount.com` on a 2nd gen function) needs `roles/firebaseappcheck.tokenVerifier`. Without that role, `enforceAppCheck` cannot verify tokens. This package does not grant the role.
 
-Create the `feedback`, `testflight`, and `production` labels in the destination GitHub repo before the first submission. Do not add `claude`.
+Create the `feedback`, `testflight`, and `production` labels in the destination GitHub repo before the first submission. Do not add `claude`. For TestFlight crash feedback, also create `crash`. If that label is missing, the issue is still opened and the body says the label was not applied.
+
+## TestFlight feedback
+
+`importTestFlightFeedback` runs every 30 minutes. It lists App Store Connect `betaFeedbackScreenshotSubmissions` and `betaFeedbackCrashSubmissions` for one app and opens a GitHub issue labeled `feedback` and `testflight`. Crash submissions also try the `crash` label. The issue has the tester comment (emails stripped), build, device model, OS version, and timestamp. Screenshot URLs are Markdown images only when they are https and have no token or signature query. A signed image URL is not copied into the issue.
+
+Firestore collection `testflightFeedback` stores the submission id and the issue number so a submission is filed once. The first run files only the last 7 days and records older submissions as already seen.
+
+### App Store Connect API key
+
+The smallest role that can read both screenshot and crash feedback is **Developer**. Apple's crash-submission API allows Admin, App Manager, and Developer. Account Holder is not an API-key role. Marketing can view feedback in the website, and that role is not listed for the crash API.
+
+In App Store Connect open Users and Access, then Integrations, then App Store Connect API. Create a key with the Developer role. Download the `.p8` once. The Issuer ID is on that page. The Key ID is on the key.
+
+### Secrets and parameters
+
+Secrets, set with the Firebase CLI from the repo root. Do not commit the `.p8` or paste it into a log or an issue.
+
+```bash
+firebase functions:secrets:set ASC_ISSUER_ID
+firebase functions:secrets:set ASC_KEY_ID
+firebase functions:secrets:set ASC_PRIVATE_KEY
+```
+
+`ASC_PRIVATE_KEY` is the whole `.p8` file, including the BEGIN and END lines. Pipe the file in so it is not echoed:
+
+```bash
+firebase functions:secrets:set ASC_PRIVATE_KEY < /path/to/AuthKey.p8
+```
+
+`ASC_APP_ID` is a `defineString` parameter, not a secret. It is the app's numeric App Store Connect id (App Store Connect, the app, App Information, Apple ID). Add it next to the GitHub repo in the project env file:
+
+```bash
+printf '%s\n' 'GITHUB_FEEDBACK_REPO=OWNER/REPO' 'ASC_APP_ID=1234567890' > functions/feedback-to-github/.env.PROJECT_ID
+firebase deploy --only functions:importTestFlightFeedback
+```
+
+The scheduled function reuses `GITHUB_FEEDBACK_TOKEN` and `GITHUB_FEEDBACK_REPO`. Errors are logged as a name, code, and redacted message. The private key, the JWT, and the GitHub token are not logged.
 
 An unexpected error is logged with `logger.error` as the error name, code, and a redacted message, then returned to the client as `internal`. The GitHub token and the request body are not logged.
 

@@ -1,6 +1,11 @@
 # Changelog
 
-Versions follow the tags. 0.2.6 is the unreleased work on top of 0.2.5.
+Versions follow the tags. 0.2.7 is the unreleased work on top of 0.2.6.
+
+## 0.2.7
+
+- An injected `appCheckTokens` or `limitedUseToken` is not fetched. `httpsCallable` cannot attach that token, so every send still uses one SDK limited-use token. App Check errors from that call are still `.appCheck`.
+- `importTestFlightFeedback` runs every 30 minutes, reads TestFlight screenshot and crash feedback from App Store Connect, and opens a GitHub issue labeled `feedback` and `testflight`. Crash submissions also try the `crash` label. Firestore collection `testflightFeedback` stops duplicates. The first run files only the last 7 days.
 
 ## 0.2.6
 
