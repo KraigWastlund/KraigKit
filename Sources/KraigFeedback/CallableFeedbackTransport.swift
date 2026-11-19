@@ -37,13 +37,19 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     private let isConfigured: @MainActor () -> Bool
     /// Present when the app passed a token source. Never called: the SDK cannot send that token.
     private let hasInjectedTokenSource: Bool
+    private let simulateAppCheckFailure: Bool
     private let call: @MainActor (FeedbackPayload) async throws -> Void
 
     /// The SDK fetches the one limited-use token (`requireLimitedUseAppCheckTokens`).
-    public convenience init(functionName: String = "feedbackToGithub") {
+    /// Pass `simulateAppCheckFailure` to throw ``FeedbackError/appCheck`` before any call. The default does not.
+    public convenience init(
+        functionName: String = "feedbackToGithub",
+        simulateAppCheckFailure: Bool = false
+    ) {
         self.init(
             functionName: functionName,
             isConfigured: { FirebaseApp.app() != nil },
+            simulateAppCheckFailure: simulateAppCheckFailure,
             call: { payload in
                 let callable = Self.makeCallable(
                     named: functionName,
@@ -56,6 +62,7 @@ public final class CallableFeedbackTransport: FeedbackTransport {
 
     /// Kept so existing call sites compile. The provider is not asked for a token.
     /// The SDK still fetches and attaches the one limited-use token.
+    @available(*, deprecated, message: "httpsCallable cannot attach this token. Every send uses requireLimitedUseAppCheckTokens. Use simulateAppCheckFailure to exercise an App Check failure.")
     public convenience init(
         functionName: String = "feedbackToGithub",
         appCheckTokens: any FeedbackAppCheckTokenProviding
@@ -76,6 +83,7 @@ public final class CallableFeedbackTransport: FeedbackTransport {
 
     /// Kept so existing call sites compile. The closure is not called.
     /// The SDK still fetches and attaches the one limited-use token.
+    @available(*, deprecated, message: "httpsCallable cannot attach this token. Every send uses requireLimitedUseAppCheckTokens. Use simulateAppCheckFailure to exercise an App Check failure.")
     public convenience init(
         functionName: String = "feedbackToGithub",
         limitedUseToken: @escaping @MainActor () async throws -> String
@@ -100,12 +108,14 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         functionName: String,
         isConfigured: @escaping @MainActor () -> Bool,
         limitedUseToken: (@MainActor () async throws -> String)? = nil,
+        simulateAppCheckFailure: Bool = false,
         call: @escaping @MainActor (FeedbackPayload) async throws -> Void
     ) {
         _ = limitedUseToken
         self.functionName = functionName
         self.isConfigured = isConfigured
         self.hasInjectedTokenSource = limitedUseToken != nil
+        self.simulateAppCheckFailure = simulateAppCheckFailure
         self.call = call
     }
 
@@ -118,6 +128,13 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     static func attachesSDKLimitedUseToken(hasInjectedToken: Bool) -> Bool {
         _ = hasInjectedToken
         return true
+    }
+
+    /// The error ``submit`` throws when ``simulateAppCheckFailure`` is set. Same mapping as a token fetch from App Check.
+    static func simulatedAppCheckFailure() -> FeedbackCallFailure {
+        let error = NSError(domain: FeedbackFailureDetail.appCheckDomain, code: 0)
+        let classified = FeedbackFailureDetail.classify(error)
+        return FeedbackCallFailure(error: classified.error, detail: classified.detail)
     }
 
     static func makeCallable(named name: String, sdkLimitedUseToken: Bool) -> HTTPSCallable {
@@ -133,6 +150,9 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         }
         // `hasInjectedTokenSource` does not add a fetch. App Check failures are classified from the SDK error.
         _ = hasInjectedTokenSource
+        if simulateAppCheckFailure {
+            throw Self.simulatedAppCheckFailure()
+        }
         do {
             try await call(payload)
         } catch let error as FeedbackError {
