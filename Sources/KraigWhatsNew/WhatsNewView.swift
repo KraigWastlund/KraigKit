@@ -45,6 +45,9 @@ public struct WhatsNewView: View {
     @State private var reportedDismiss = false
     private let title: String
     private let items: [WhatsNewItem]
+    private let versionBadge: String?
+    let showsCustomHeader: Bool
+    private let header: AnyView
     private let onDismiss: () -> Void
 
     /// `dismissTitle` is accepted so existing callers still compile. It is not shown.
@@ -53,17 +56,74 @@ public struct WhatsNewView: View {
         title: String = "What's New",
         items: [WhatsNewItem],
         dismissTitle: String = "Done",
+        versionBadge: String? = nil,
         onDismiss: @escaping () -> Void = {}
     ) {
         self.title = title
         self.items = items
+        self.versionBadge = versionBadge
         self.onDismiss = onDismiss
+        self.showsCustomHeader = false
+        self.header = AnyView(EmptyView())
+        _ = dismissTitle
+    }
+
+    public init<Header: View>(
+        title: String = "What's New",
+        items: [WhatsNewItem],
+        dismissTitle: String = "Done",
+        versionBadge: String? = nil,
+        onDismiss: @escaping () -> Void = {},
+        @ViewBuilder header: () -> Header
+    ) {
+        self.title = title
+        self.items = items
+        self.versionBadge = versionBadge
+        self.onDismiss = onDismiss
+        self.showsCustomHeader = true
+        self.header = AnyView(header())
         _ = dismissTitle
     }
 
     public var body: some View {
         NavigationStack {
-            List(items) { item in
+            List {
+                if showsCustomHeader || versionBadge != nil {
+                    Section {
+                        rows
+                    } header: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if showsCustomHeader {
+                                header
+                            }
+                            if let versionBadge {
+                                Text(versionBadge)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(style.secondary ?? .secondary)
+                            }
+                        }
+                    }
+                } else {
+                    rows
+                }
+            }
+            .modifier(WhatsNewListBackground(color: Self.hidesSystemScrollBackground(style) ? style.background : nil))
+            .navigationTitle(title)
+        }
+        .presentationDragIndicator(.visible)
+        .modifier(OptionalTint(color: style.tint))
+        .modifier(OptionalSheetBackground(color: style.background))
+        .onDisappear {
+            guard !reportedDismiss else { return }
+            reportedDismiss = true
+            onDismiss()
+        }
+    }
+
+    private var rows: some View {
+        ForEach(items) { item in
+            HStack(alignment: .top, spacing: 12) {
+                itemIcon(item)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .foregroundStyle(style.foreground ?? .primary)
@@ -74,15 +134,51 @@ public struct WhatsNewView: View {
                     }
                 }
             }
-            .navigationTitle(title)
+            .modifier(OptionalRowBackground(color: style.background))
         }
-        .presentationDragIndicator(.visible)
-        .modifier(OptionalTint(color: style.tint))
-        .modifier(OptionalSheetBackground(color: style.background))
-        .onDisappear {
-            guard !reportedDismiss else { return }
-            reportedDismiss = true
-            onDismiss()
+    }
+
+    static func hidesSystemScrollBackground(_ style: WhatsNewStyle) -> Bool {
+        style.background != nil
+    }
+
+    @ViewBuilder
+    private func itemIcon(_ item: WhatsNewItem) -> some View {
+        let color = item.iconColor ?? style.tint ?? Color.accentColor
+        if let symbolName = item.symbolName {
+            Image(systemName: symbolName)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+        } else if let icon = item.icon {
+            icon
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct OptionalRowBackground: ViewModifier {
+    let color: Color?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let color {
+            content.listRowBackground(color)
+        } else {
+            content
+        }
+    }
+}
+
+private struct WhatsNewListBackground: ViewModifier {
+    let color: Color?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let color {
+            content
+                .scrollContentBackground(.hidden)
+                .background(color)
+        } else {
+            content
         }
     }
 }

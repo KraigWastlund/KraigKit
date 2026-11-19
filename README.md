@@ -223,7 +223,8 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 `KraigFirebase`
 
-- `FirebaseBootstrap` — `plistResourceName`, `hasConfiguration(bundle:)`, `configureIfPossible(bundle:installAppCheckProvider:log:)`, and the same method with an injected `FirebaseConfiguring` client
+- `FirebaseBootstrap` — `plistResourceName`, `hasConfiguration(bundle:)`, `configureIfPossible(bundle:installAppCheckProvider:useKraigAppCheck:log:)`, and the same method with an injected `FirebaseConfiguring` client
+- `KraigAppCheck`, `KraigDebugAppCheckFactory`, `KraigAppAttestAppCheckFactory`
 - `FirebaseConfiguring`
 
 `KraigShare`
@@ -246,11 +247,12 @@ The app owner updates App Store Connect privacy answers (Crash Data and Diagnost
 
 - `WhatsNewTracker`, `WhatsNewOccasion`, `WhatsNewVersion`, `WhatsNewItem`
 - `WhatsNewVersionStoring`, `MemoryWhatsNewStore`, `UserDefaultsWhatsNewStore`
-- `WhatsNewView`, `WhatsNewStyle`
+- `WhatsNewView`, `WhatsNewStyle`, `WhatsNewItem` (`symbolName`, `icon`, `iconColor`, `versionBadge`, header)
 
 `KraigFeedback`
 
-- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`, `FeedbackFormStyle`, `FeedbackSentConfirmation`
+- `FeedbackSender`, `FeedbackFormView`, `FeedbackFormStatus`, `FeedbackFormStyle`, `FeedbackSentConfirmation`, `FeedbackAccessibility`
+- `FeedbackAppCheckTokenProviding`, `FirebaseLimitedUseAppCheckToken`
 - `FeedbackReport`, `FeedbackPayload`, `FeedbackDeviceInfo`, `FeedbackLogLine`, `FeedbackChannel`
 - `FeedbackContext`, `FeedbackChannelDetector`, `FeedbackMessage`, `FeedbackRateLimit`
 - `FeedbackTransport`, `CallableFeedbackTransport`, `FeedbackFailureDetail`
@@ -302,6 +304,10 @@ if configured {
 ```
 
 Returns false when `GoogleService-Info.plist` is missing. A second call does not configure again and does not replace the factory. The plist stays in the app. Nothing from it is logged. Logs use category `firebase`.
+
+Pass `useKraigAppCheck: true` to install `KraigAppCheck` before configure when the app does not pass its own factory. Debug builds and the simulator get the App Check debug provider. A release build on a device gets App Attest, or DeviceCheck when App Attest is not supported. The debug token is not logged. An `installAppCheckProvider` closure still wins over that option.
+
+`I-COR000003` (`The default Firebase app has not yet been configured`) is logged by FirebaseCore's `+[FIRApp defaultApp]` when the default app pointer is nil. The kit has no static initializer that touches Firebase. `FirebaseBootstrap` only calls `FirebaseApp.configure()` after the plist check, and the feedback transport only builds a callable after `FirebaseApp.app()` is non-nil on the main actor. A background log about ten seconds after a successful configure is not that path: FirebaseCore 13.2.0 reads the default app pointer without the lock that writes it, and Firebase's own components (Sessions, Installations, Crashlytics, App Check) call `defaultApp` from background queues. The kit cannot clear that log after the default app exists.
 
 ## KraigShare
 
@@ -386,7 +392,7 @@ if tracker.peek().shouldShow {
 
 `peek()` is `.firstInstall` when nothing is stored, `.upgrade` when the numeric version increased, `.downgrade` when it decreased, and `.sameVersion` otherwise. `1.2` and `1.2.0` are the same version. Only `.upgrade` has `shouldShow == true`. `markSeen()` on a fresh install records the version so the next launch is not an upgrade.
 
-`WhatsNewView` is a system list of `WhatsNewItem` values the app supplies. Pass `title` to replace the heading. Presented as a sheet, the view shows the grab bar (`presentationDragIndicator(.visible)`) and dismisses by dragging. There is no Done, Cancel, or Close button. `onDismiss` runs when the view disappears, which is the drag dismiss. `dismissTitle` is still accepted so existing callers compile, and it is not shown.
+`WhatsNewView` is a system list of `WhatsNewItem` values the app supplies. Pass `title` to replace the heading. Pass `symbolName` or `icon` on an item, and `iconColor` to tint it. Pass `versionBadge` for a caption, and `header` for a view above the list. Presented as a sheet, the view shows the grab bar (`presentationDragIndicator(.visible)`) and dismisses by dragging. There is no Done, Cancel, or Close button. `onDismiss` runs when the view disappears, which is the drag dismiss. `dismissTitle` is still accepted so existing callers compile, and it is not shown. When `WhatsNewStyle.background` is set, list rows use it and the system scroll background is hidden.
 
 ```swift
 .sheet(isPresented: $showWhatsNew) {
@@ -432,6 +438,10 @@ FirebaseFunctions 13.1.1 through 13.2.0 does not throw when a limited-use token 
 `FeedbackFormView` puts Send in the top-right navigation-bar button (`.confirmationAction`). Send is disabled while a send is in progress. Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button. Labels are parameters. `FeedbackFormStyle.system` leaves every color nil. Pass a style, or set the `feedbackFormStyle` environment value, for the app's tint and background. The success checkmark uses that tint.
 
 After a successful send the form shows a checkmark and `Thanks! Feedback sent.` for 1.75 seconds, announces that text to VoiceOver, runs `onSent`, and closes the sheet. Pass another `FeedbackSentConfirmation` to change the text or the duration. Pass `sentConfirmation: nil` to leave the sheet up; `onSent` then runs as soon as the send succeeds.
+
+`Thanks! Feedback sent.` and `Error code: %@` are in the module string catalog. The app's catalog is checked first, so an app can override those keys. `FeedbackFormStyle` can set `sendFont`, `messageBackground`, and `footnote`. The message prompt wraps instead of truncating when the keyboard is up. The message box identifier is `kraigkit.feedback.message` and Send is `kraigkit.feedback.send`.
+
+`CallableFeedbackTransport` asks a `FeedbackAppCheckTokenProviding` for a limited-use token before the callable. The default is `FirebaseLimitedUseAppCheckToken`. The token string is discarded and is not logged. The callable still uses `requireLimitedUseAppCheckTokens`, so the request carries the SDK's limited-use token. A thrown fetch is `.appCheck` and the callable is not run. Pass another provider or the `limitedUseToken` closure from Debug or tests.
 
 ```swift
 .sheet(isPresented: $showFeedback) {

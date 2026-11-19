@@ -144,6 +144,49 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertNil(FeedbackFormStyle.system.background)
         XCTAssertNil(FeedbackFormStyle.system.foreground)
         XCTAssertNil(FeedbackFormStyle.system.secondary)
+        XCTAssertNil(FeedbackFormStyle.system.sendFont)
+        XCTAssertNil(FeedbackFormStyle.system.messageBackground)
+        XCTAssertNil(FeedbackFormStyle.system.footnote)
+        XCTAssertEqual(FeedbackAccessibility.messageIdentifier, "kraigkit.feedback.message")
+        XCTAssertEqual(FeedbackAccessibility.sendIdentifier, "kraigkit.feedback.send")
+    }
+
+    func testInjectedTokenSourceRunsBeforeTheCallableAndAFailureSkipsIt() async {
+        let payload = samplePayload()
+        var events: [String] = []
+        let secret = "limited-use-token-value"
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            limitedUseToken: {
+                events.append("token")
+                return secret
+            },
+            call: { _ in events.append("call") }
+        )
+        try? await transport.submit(payload)
+        XCTAssertEqual(events, ["token", "call"])
+        XCTAssertFalse(events.joined().contains(secret))
+
+        var called = false
+        let failing = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { true },
+            limitedUseToken: {
+                throw NSError(domain: FeedbackFailureDetail.appCheckDomain, code: 1)
+            },
+            call: { _ in called = true }
+        )
+        do {
+            try await failing.submit(payload)
+            XCTFail("expected app check")
+        } catch let failure as FeedbackCallFailure {
+            XCTAssertEqual(failure.error, .appCheck)
+            XCTAssertEqual(failure.detail.appCheckCode, 1)
+        } catch {
+            XCTFail("unexpected error")
+        }
+        XCTAssertFalse(called)
     }
 
     private func samplePayload() -> FeedbackPayload {

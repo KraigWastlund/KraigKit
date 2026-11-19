@@ -21,8 +21,8 @@ final class Swift5WhatsNewTests: XCTestCase {
         XCTAssertEqual(downgrade.peek(), .downgrade(from: "1.1", to: "1.0"))
         XCTAssertFalse(downgrade.peek().shouldShow)
 
-        let item = WhatsNewItem(id: "notes", title: "Notes", detail: "App supplied")
-        _ = WhatsNewView(items: [item], dismissTitle: "Done", onDismiss: {})
+        let item = WhatsNewItem(id: "notes", title: "Notes", detail: "App supplied", symbolName: "star")
+        _ = WhatsNewView(items: [item], dismissTitle: "Done", versionBadge: "2.5", onDismiss: {})
             .whatsNewStyle(WhatsNewStyle(background: Color.clear))
         XCTAssertEqual(WhatsNewVersion.compare("1.2", to: "1.2.0"), .orderedSame)
     }

@@ -84,6 +84,23 @@ final class FirebaseBootstrapTests: XCTestCase {
         XCTAssertEqual(client.configureCount, 1)
     }
 
+    func testKraigAppCheckKindAndInstaller() {
+        XCTAssertEqual(KraigAppCheck.providerKind(isDebugBuild: true, isSimulator: false), .debug)
+        XCTAssertEqual(KraigAppCheck.providerKind(isDebugBuild: false, isSimulator: true), .debug)
+        XCTAssertEqual(KraigAppCheck.providerKind(isDebugBuild: false, isSimulator: false), .appAttestWithDeviceCheckFallback)
+
+        var installed = false
+        XCTAssertNil(FirebaseBootstrap.resolvedAppCheckInstaller(custom: nil, useKraigAppCheck: false, installDefault: { installed = true }))
+        XCTAssertFalse(installed)
+        let custom = FirebaseBootstrap.resolvedAppCheckInstaller(custom: { installed = true }, useKraigAppCheck: true, installDefault: { XCTFail("custom wins") })
+        custom?()
+        XCTAssertTrue(installed)
+        var usedDefault = false
+        let generated = FirebaseBootstrap.resolvedAppCheckInstaller(custom: nil, useKraigAppCheck: true, installDefault: { usedDefault = true })
+        generated?()
+        XCTAssertTrue(usedDefault)
+    }
+
     func testBundleWithoutPlistDoesNotStartFirebase() {
         let bundle = Bundle(for: FirebaseBootstrapTests.self)
         XCTAssertFalse(FirebaseBootstrap.hasConfiguration(bundle: bundle))

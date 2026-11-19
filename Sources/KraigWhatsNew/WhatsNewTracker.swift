@@ -1,14 +1,31 @@
 import Foundation
+import SwiftUI
 
 public struct WhatsNewItem: Identifiable, Sendable, Equatable {
     public var id: String
     public var title: String
     public var detail: String
+    /// SF Symbol name. Used when set, ahead of ``icon``.
+    public var symbolName: String?
+    /// App-supplied image. Shown when ``symbolName`` is nil.
+    public var icon: Image?
+    /// Tint for the symbol or image. Nil uses the What's New style tint, then the accent color.
+    public var iconColor: Color?
 
-    public init(id: String, title: String, detail: String = "") {
+    public init(
+        id: String,
+        title: String,
+        detail: String = "",
+        symbolName: String? = nil,
+        icon: Image? = nil,
+        iconColor: Color? = nil
+    ) {
         self.id = id
         self.title = title
         self.detail = detail
+        self.symbolName = symbolName
+        self.icon = icon
+        self.iconColor = iconColor
     }
 }
 
