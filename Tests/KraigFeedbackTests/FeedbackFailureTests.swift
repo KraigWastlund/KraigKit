@@ -156,6 +156,7 @@ final class FeedbackFailureTests: XCTestCase {
 
     func testDefaultSendFetchesAppCheckOnce() async {
         XCTAssertTrue(CallableFeedbackTransport.attachesSDKLimitedUseToken(hasInjectedToken: false))
+        XCTAssertTrue(CallableFeedbackTransport.attachesSDKLimitedUseToken(hasInjectedToken: true))
         XCTAssertTrue(CallableFeedbackTransport.limitedUseOptions().requireLimitedUseAppCheckTokens)
         var sdkCalls = 0
         let transport = CallableFeedbackTransport(
@@ -167,45 +168,36 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertEqual(sdkCalls, 1)
     }
 
-    func testInjectedTokenIsTheOnlyFetchAndAFailureSkipsTheCallable() async {
-        XCTAssertFalse(CallableFeedbackTransport.attachesSDKLimitedUseToken(hasInjectedToken: true))
+    func testInjectedTokenIsNotFetchedAndTheSDKFetchStaysRequired() async {
         let payload = samplePayload()
         var manualFetches = 0
         var calls = 0
-        let secret = "limited-use-token-value"
         let transport = CallableFeedbackTransport(
             functionName: "feedbackToGithub",
             isConfigured: { true },
             limitedUseToken: {
                 manualFetches += 1
-                return secret
+                return "limited-use-token-value"
             },
             call: { _ in calls += 1 }
         )
         try? await transport.submit(payload)
-        XCTAssertEqual(manualFetches, 1)
+        XCTAssertEqual(manualFetches, 0)
         XCTAssertEqual(calls, 1)
-        XCTAssertFalse(secret.isEmpty)
 
         var called = false
-        let failing = CallableFeedbackTransport(
+        let throwingSource = CallableFeedbackTransport(
             functionName: "feedbackToGithub",
             isConfigured: { true },
             limitedUseToken: {
+                manualFetches += 1
                 throw NSError(domain: FeedbackFailureDetail.appCheckDomain, code: 1)
             },
             call: { _ in called = true }
         )
-        do {
-            try await failing.submit(payload)
-            XCTFail("expected app check")
-        } catch let failure as FeedbackCallFailure {
-            XCTAssertEqual(failure.error, .appCheck)
-            XCTAssertEqual(failure.detail.appCheckCode, 1)
-        } catch {
-            XCTFail("unexpected error")
-        }
-        XCTAssertFalse(called)
+        try? await throwingSource.submit(payload)
+        XCTAssertEqual(manualFetches, 0)
+        XCTAssertTrue(called)
     }
 
     func testSDKAppCheckErrorIsAppCheckWithoutAManualFetch() async {

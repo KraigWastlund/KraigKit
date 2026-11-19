@@ -1,16 +1,24 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError, type FunctionsErrorCode } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { defineSecret, defineString } from "firebase-functions/params";
+import { signAppStoreConnectJwt } from "./asc-jwt.js";
 import { FeedbackFailure, handleFeedback, internalErrorFields } from "./feedback.js";
 import { firestoreRateLimiter } from "./firestore.js";
 import { createGitHubClient } from "./github.js";
+import { importTestFlightFeedback as runTestFlightImport } from "./testflight.js";
+import { firestoreTestFlightLedger } from "./testflight-store.js";
 
 initializeApp();
 
 const githubToken = defineSecret("GITHUB_FEEDBACK_TOKEN");
 const githubRepo = defineString("GITHUB_FEEDBACK_REPO");
+const ascIssuerId = defineSecret("ASC_ISSUER_ID");
+const ascKeyId = defineSecret("ASC_KEY_ID");
+const ascPrivateKey = defineSecret("ASC_PRIVATE_KEY");
+const ascAppId = defineString("ASC_APP_ID");
 
 function httpsCode(code: FeedbackFailure["code"]): FunctionsErrorCode {
   switch (code) {
@@ -53,6 +61,36 @@ export const feedbackToGithub = onCall(
       // Name and code only, plus a redacted message. Never the GitHub token or the request body.
       logger.error("feedbackToGithub failed", internalErrorFields(error));
       throw new HttpsError("internal", "feedback-failed");
+    }
+  },
+);
+
+/// Every 30 minutes, files new TestFlight feedback as GitHub issues. Secrets are not logged.
+export const importTestFlightFeedback = onSchedule(
+  {
+    schedule: "every 30 minutes",
+    secrets: [githubToken, ascIssuerId, ascKeyId, ascPrivateKey],
+    timeoutSeconds: 300,
+  },
+  async () => {
+    const issuerId = ascIssuerId.value();
+    const keyId = ascKeyId.value();
+    const privateKeyPem = ascPrivateKey.value();
+    try {
+      await runTestFlightImport({
+        issuerId,
+        keyId,
+        privateKeyPem,
+        appId: ascAppId.value(),
+        repo: githubRepo.value(),
+        githubToken: githubToken.value(),
+        now: Date.now(),
+        ledger: firestoreTestFlightLedger(getFirestore()),
+        fetchImpl: fetch,
+        signJwt: (nowSeconds) => signAppStoreConnectJwt({ issuerId, keyId, privateKeyPem, nowSeconds }),
+      });
+    } catch (error) {
+      logger.error("importTestFlightFeedback failed", internalErrorFields(error));
     }
   },
 );
