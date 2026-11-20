@@ -45,7 +45,7 @@ enum AppStoreArtworkLookup {
     static func tagline(from description: String, limit: Int = 90) -> String {
         let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
-        let firstLine = trimmed.split(whereSeparator: \.isNewline, omittingEmptySubsequences: true).first.map(String.init) ?? trimmed
+        let firstLine = trimmed.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
         return clip(firstSentence(in: firstLine), limit: limit)
     }
 
