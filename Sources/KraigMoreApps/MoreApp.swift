@@ -18,9 +18,9 @@ public struct MoreApp: Identifiable, Sendable, Equatable {
     /// Opened with `universalLinksOnly` when set. Nil goes straight to the in-app store.
     public var universalLink: URL?
     public var tagline: String
-    /// Image the app supplies. Shown ahead of ``iconAssetName``.
+    /// Image the app supplies. Shown ahead of ``iconAssetName`` and the App Store icon.
     public var icon: Image?
-    /// Asset name in the app bundle, or an SF Symbol name. A missing asset falls back to a monogram.
+    /// Asset name in the app bundle, or an SF Symbol name. When this and ``icon`` are both empty, the row loads the App Store icon and shows a monogram until it arrives.
     public var iconAssetName: String?
 
     public var id: String { bundleIdentifier }
@@ -194,6 +194,13 @@ enum MoreAppsIcons {
             return .image
         }
         return choice(assetName: app.iconAssetName, monogram: monogram(for: app.name))
+    }
+
+    /// True when the app did not pass an image or an asset name, so the row may use the App Store icon.
+    static func usesStoreIcon(_ app: MoreApp) -> Bool {
+        if app.icon != nil { return false }
+        let name = app.iconAssetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty
     }
 
     static func choice(assetName: String?, monogram: String = "?") -> MoreAppsIconChoice {

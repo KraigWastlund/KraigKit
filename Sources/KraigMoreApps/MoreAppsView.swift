@@ -273,6 +273,7 @@ private struct MoreAppsAppRow: View {
 private struct MoreAppsIconView: View {
     let app: MoreApp
     let style: MoreAppsStyle
+    @State private var storeIcon: Image?
 
     var body: some View {
         let tint = style.tint ?? Color.accentColor
@@ -289,15 +290,43 @@ private struct MoreAppsIconView: View {
                     .font(.title2)
                     .foregroundStyle(tint)
             case .monogram(let letter):
-                Text(letter)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(style.tint?.opacity(0.15) ?? Color.accentColor.opacity(0.15))
+                if let storeIcon {
+                    storeIcon
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(letter)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(style.tint?.opacity(0.15) ?? Color.accentColor.opacity(0.15))
+                }
             }
         }
+        .frame(width: MoreAppsLayout.iconSize, height: MoreAppsLayout.iconSize)
         .clipShape(RoundedRectangle(cornerRadius: MoreAppsLayout.iconCornerRadius))
         .accessibilityHidden(true)
+        .task(id: app.appStoreID) {
+            guard MoreAppsIcons.usesStoreIcon(app) else { return }
+            let id = app.appStoreID
+            guard let data = await MoreAppsIconLoader.shared.imageData(for: id) else { return }
+            storeIcon = MoreAppsPlatformImage.image(from: data)
+        }
+    }
+}
+
+@MainActor
+private enum MoreAppsPlatformImage {
+    static func image(from data: Data) -> Image? {
+        #if os(iOS)
+        guard let image = UIImage(data: data) else { return nil }
+        return Image(uiImage: image)
+        #elseif os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
+        #else
+        return nil
+        #endif
     }
 }
 

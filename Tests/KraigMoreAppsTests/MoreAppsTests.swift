@@ -183,6 +183,37 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertEqual(wrapped?.slug, "boing")
     }
 
+    func testLookupFixturePrefers512() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "lookup", withExtension: "json"))
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(
+            AppStoreArtworkLookup.artworkURL(from: data)?.absoluteString,
+            "https://example.com/512.jpg"
+        )
+        XCTAssertEqual(
+            AppStoreArtworkLookup.lookupURL(appStoreID: "id6450435508")?.absoluteString,
+            "https://itunes.apple.com/lookup?id=6450435508"
+        )
+        XCTAssertNil(AppStoreArtworkLookup.lookupURL(appStoreID: "not-a-number"))
+    }
+
+    func testLookupFallsBackAndRejectsBadURLs() {
+        let fallback = Data(#"{"resultCount":1,"results":[{"artworkUrl100":"https://example.com/100.jpg"}]}"#.utf8)
+        XCTAssertEqual(AppStoreArtworkLookup.artworkURL(from: fallback)?.absoluteString, "https://example.com/100.jpg")
+        let empty512 = Data(#"{"results":[{"artworkUrl512":"  ","artworkUrl100":"https://example.com/100.jpg"}]}"#.utf8)
+        XCTAssertEqual(AppStoreArtworkLookup.artworkURL(from: empty512)?.absoluteString, "https://example.com/100.jpg")
+        let insecure = Data(#"{"results":[{"artworkUrl512":"http://example.com/512.jpg","artworkUrl100":"https://example.com/100.jpg"}]}"#.utf8)
+        XCTAssertEqual(AppStoreArtworkLookup.artworkURL(from: insecure)?.absoluteString, "https://example.com/100.jpg")
+        XCTAssertNil(AppStoreArtworkLookup.artworkURL(from: Data(#"{"resultCount":0,"results":[]}"#.utf8)))
+        XCTAssertNil(AppStoreArtworkLookup.artworkURL(from: Data("not json".utf8)))
+        XCTAssertTrue(AppStoreArtworkLookup.looksLikeImage(Data([0xFF, 0xD8, 0xFF, 0xD9])))
+        XCTAssertFalse(AppStoreArtworkLookup.looksLikeImage(Data("nope".utf8)))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertFalse(AppStoreArtworkLookup.needsRefresh(fetchedAt: now.addingTimeInterval(-86_399), now: now))
+        XCTAssertTrue(AppStoreArtworkLookup.needsRefresh(fetchedAt: now.addingTimeInterval(-86_400), now: now))
+        XCTAssertTrue(AppStoreArtworkLookup.needsRefresh(fetchedAt: nil, now: now))
+    }
+
     func testIconFallsBackToAMonogram() {
         XCTAssertEqual(MoreAppsIcons.monogram(for: "Lost in Spacey"), "L")
         XCTAssertEqual(MoreAppsIcons.monogram(for: "  "), "?")
@@ -194,6 +225,11 @@ final class MoreAppsTests: XCTestCase {
         withImage.icon = Image(systemName: "speedometer")
         withImage.iconAssetName = "missing-icon-asset"
         XCTAssertEqual(MoreAppsIcons.choice(for: withImage), .image)
+        XCTAssertFalse(MoreAppsIcons.usesStoreIcon(withImage))
+        XCTAssertTrue(MoreAppsIcons.usesStoreIcon(MoreAppsCatalog.boing))
+        var named = MoreAppsCatalog.boing
+        named.iconAssetName = "BoingIcon"
+        XCTAssertFalse(MoreAppsIcons.usesStoreIcon(named))
         let symbol = MoreAppsIcons.choice(assetName: "app.fill", monogram: "A")
         XCTAssertEqual(symbol, .symbol("app.fill"))
         _ = MoreAppsView(

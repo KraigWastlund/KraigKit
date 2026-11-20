@@ -142,6 +142,9 @@ let package = Package(
                 "KraigMoreApps",
                 "KraigShare",
             ],
+            resources: [
+                .copy("Resources/lookup.json"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
