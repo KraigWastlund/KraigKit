@@ -48,29 +48,33 @@ actor MoreAppsMetadataLoader {
         }
     }
 
-    /// Any cached record, including one past the refresh window. Does not hit the network.
-    func cached(appStoreID: String) -> MoreAppsLoaded? {
-        guard let id = AppStoreArtworkLookup.numericID(appStoreID) else { return nil }
-        return readLoaded(id)
+    /// Any cached record for this id and locale, including one past the refresh window. Does not hit the network.
+    func cached(appStoreID: String, locale: MoreAppsLookupLocale = .device) -> MoreAppsLoaded? {
+        guard let key = storageKey(appStoreID, locale: locale) else { return nil }
+        return readLoaded(key)
     }
 
-    func metadata(for appStoreID: String) async -> MoreAppsLiveMetadata? {
-        await load(appStoreID: appStoreID)?.metadata
+    func metadata(for appStoreID: String, locale: MoreAppsLookupLocale = .device) async -> MoreAppsLiveMetadata? {
+        await load(appStoreID: appStoreID, locale: locale)?.metadata
     }
 
-    func imageData(for appStoreID: String) async -> Data? {
-        await load(appStoreID: appStoreID)?.image
+    func imageData(for appStoreID: String, locale: MoreAppsLookupLocale = .device) async -> Data? {
+        await load(appStoreID: appStoreID, locale: locale)?.image
     }
 
-    func load(appStoreID: String) async -> MoreAppsLoaded? {
-        guard let id = AppStoreArtworkLookup.numericID(appStoreID) else { return nil }
-        if let stored = read(id),
+    func load(appStoreID: String, locale: MoreAppsLookupLocale = .device) async -> MoreAppsLoaded? {
+        guard let key = storageKey(appStoreID, locale: locale) else { return nil }
+        if let stored = read(key),
            !AppStoreArtworkLookup.needsRefresh(fetchedAt: stored.fetchedAt, now: now(), maxAge: maxAge) {
             return MoreAppsLoaded(metadata: stored.metadata, image: stored.image)
         }
-        guard let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: id) else { return readLoaded(id) }
+        guard let lookup = AppStoreArtworkLookup.lookupURL(
+            appStoreID: appStoreID,
+            country: locale.country,
+            language: locale.language
+        ) else { return readLoaded(key) }
         guard let payload = await fetch(lookup), let parsed = AppStoreArtworkLookup.record(from: payload) else {
-            return readLoaded(id)
+            return readLoaded(key)
         }
         var image: Data?
         if parsed.found, let artwork = parsed.artworkURL {
@@ -87,8 +91,16 @@ actor MoreAppsMetadataLoader {
             primaryGenreName: parsed.primaryGenreName
         )
         let stored = Stored(metadata: metadata, image: image, fetchedAt: now())
-        write(stored, id: id)
+        write(stored, id: key)
         return MoreAppsLoaded(metadata: metadata, image: image)
+    }
+
+    private func storageKey(_ appStoreID: String, locale: MoreAppsLookupLocale) -> String? {
+        AppStoreArtworkLookup.cacheKey(
+            appStoreID: appStoreID,
+            country: locale.country,
+            language: locale.language
+        )
     }
 
     private func readLoaded(_ id: String) -> MoreAppsLoaded? {

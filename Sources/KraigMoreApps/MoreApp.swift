@@ -69,7 +69,7 @@ public enum MoreAppsCatalog {
         appStoreID: "6450435508",
         bundleIdentifier: "com.ktw.boing",
         slug: "boing",
-        tagline: "Bouncy fun from Kraig."
+        tagline: "Bounce, break bricks and beat your best round."
     )
 
     public static let builtIn: [MoreApp] = [lostInSpacey, rideSpeed, boing]
@@ -282,24 +282,5 @@ enum MoreAppsIcons {
         }
         #endif
         return .monogram(monogram)
-    }
-}
-
-enum MoreAppsSelection {
-    static func others(_ apps: [MoreApp], hiding bundleIdentifier: String?) -> [MoreApp] {
-        apps.filter { app in
-            guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return true }
-            return app.bundleIdentifier != bundleIdentifier
-        }
-    }
-
-    static func pick(from apps: [MoreApp], hiding bundleIdentifier: String?, index: (Int) -> Int) -> MoreApp? {
-        let choices = others(apps, hiding: bundleIdentifier)
-        guard !choices.isEmpty else { return nil }
-        let count = choices.count
-        let raw = index(count)
-        let wrapped = raw % count
-        let safe = wrapped >= 0 ? wrapped : wrapped + count
-        return choices[safe]
     }
 }

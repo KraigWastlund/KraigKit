@@ -4,14 +4,57 @@ import Foundation
 enum AppStoreArtworkLookup {
     static let refreshInterval: TimeInterval = 60 * 60 * 24
 
-    static func lookupURL(appStoreID: String) -> URL? {
+    static func lookupURL(appStoreID: String, country: String, language: String) -> URL? {
         guard let id = numericID(appStoreID) else { return nil }
         var components = URLComponents()
         components.scheme = "https"
         components.host = "itunes.apple.com"
         components.path = "/lookup"
-        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        components.queryItems = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "country", value: countryCode(country, locale: Locale(identifier: "en_US"))),
+            URLQueryItem(name: "lang", value: languageCode(language, locale: Locale(identifier: "en_US"))),
+        ]
         return components.url
+    }
+
+    /// Disk and memory key. A locale change does not reuse another country's record.
+    static func cacheKey(appStoreID: String, country: String, language: String) -> String? {
+        guard let id = numericID(appStoreID) else { return nil }
+        let country = countryCode(country, locale: Locale(identifier: "en_US"))
+        let language = languageCode(language, locale: Locale(identifier: "en_US"))
+        return "\(id)-\(country)-\(language)"
+    }
+
+    static func countryCode(_ raw: String?, locale: Locale) -> String {
+        let candidate = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let region = (candidate?.isEmpty == false ? candidate : nil)
+            ?? locale.region?.identifier
+            ?? locale.language.region?.identifier
+        let letters = (region ?? "").lowercased().filter(\.isLetter)
+        if letters.count == 2 { return String(letters) }
+        return "us"
+    }
+
+    static func languageCode(_ raw: String?, locale: Locale) -> String {
+        if let raw {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let cleaned = sanitizeLanguage(trimmed)
+                if !cleaned.isEmpty { return cleaned }
+            }
+        }
+        let code = locale.language.languageCode?.identifier.lowercased() ?? "en"
+        let region = countryCode(nil, locale: locale)
+        let combined = sanitizeLanguage("\(code)_\(region)")
+        return combined.isEmpty ? "en_us" : combined
+    }
+
+    private static func sanitizeLanguage(_ raw: String) -> String {
+        let lowered = raw.lowercased().replacingOccurrences(of: "-", with: "_")
+        let cleaned = lowered.filter { $0.isLetter || $0 == "_" }
+        let trimmed = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        return trimmed
     }
 
     /// `artworkUrl512`, then `artworkUrl100`. Only `https` URLs are returned.

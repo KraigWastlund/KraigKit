@@ -1,0 +1,72 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "App Store" : {
+      "comment" : "VoiceOver hint for a More Apps row.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store"
+          }
+        }
+      }
+    },
+    "More Apps" : {
+      "comment" : "Title of the More Apps list and the Settings row.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Apps"
+          }
+        }
+      }
+    },
+    "No other apps" : {
+      "comment" : "Shown when every catalog app is the one that is running.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other apps"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "comment" : "More Apps row button when the other app is installed.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        }
+      }
+    },
+    "Other apps from Kraig" : {
+      "comment" : "Subtitle on the Settings row that opens More Apps.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other apps from Kraig"
+          }
+        }
+      }
+    },
+    "View" : {
+      "comment" : "More Apps row button when the other app is not installed.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
