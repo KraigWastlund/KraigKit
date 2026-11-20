@@ -7,6 +7,7 @@ struct MoreAppsLiveMetadata: Codable, Equatable, Sendable {
     var tagline: String?
     var averageUserRating: Double?
     var userRatingCount: Int?
+    var primaryGenreId: Int?
     var primaryGenreName: String?
 }
 
@@ -88,6 +89,7 @@ actor MoreAppsMetadataLoader {
             tagline: parsed.tagline,
             averageUserRating: parsed.averageUserRating,
             userRatingCount: parsed.userRatingCount,
+            primaryGenreId: parsed.primaryGenreId,
             primaryGenreName: parsed.primaryGenreName
         )
         let stored = Stored(metadata: metadata, image: image, fetchedAt: now())
@@ -187,6 +189,7 @@ struct MoreAppsDiskRecord: Codable {
     var tagline: String?
     var averageUserRating: Double?
     var userRatingCount: Int?
+    var primaryGenreId: Int?
     var primaryGenreName: String?
     var fetchedAt: TimeInterval
 
@@ -196,6 +199,7 @@ struct MoreAppsDiskRecord: Codable {
         tagline = metadata.tagline
         averageUserRating = metadata.averageUserRating
         userRatingCount = metadata.userRatingCount
+        primaryGenreId = metadata.primaryGenreId
         primaryGenreName = metadata.primaryGenreName
         self.fetchedAt = fetchedAt.timeIntervalSince1970
     }
@@ -207,6 +211,7 @@ struct MoreAppsDiskRecord: Codable {
             tagline: tagline,
             averageUserRating: averageUserRating,
             userRatingCount: userRatingCount,
+            primaryGenreId: primaryGenreId,
             primaryGenreName: primaryGenreName
         )
     }

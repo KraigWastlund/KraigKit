@@ -69,7 +69,7 @@ enum AppStoreArtworkLookup {
         let results = root["results"] as? [[String: Any]] ?? []
         let count = integer(from: root["resultCount"]) ?? results.count
         guard count > 0, let first = results.first else {
-            return AppStoreLookupRecord(found: false, trackName: nil, tagline: nil, artworkURL: nil, averageUserRating: nil, userRatingCount: nil, primaryGenreName: nil)
+            return AppStoreLookupRecord(found: false, trackName: nil, tagline: nil, artworkURL: nil, averageUserRating: nil, userRatingCount: nil, primaryGenreId: nil, primaryGenreName: nil)
         }
         let about = first["description"] as? String ?? ""
         let short = tagline(from: about)
@@ -80,6 +80,7 @@ enum AppStoreArtworkLookup {
             artworkURL: artworkURL(in: first),
             averageUserRating: double(from: first["averageUserRating"]),
             userRatingCount: integer(from: first["userRatingCount"]),
+            primaryGenreId: integer(from: first["primaryGenreId"]),
             primaryGenreName: nonEmpty(first["primaryGenreName"] as? String)
         )
     }
@@ -194,5 +195,6 @@ struct AppStoreLookupRecord: Equatable, Sendable {
     var artworkURL: URL?
     var averageUserRating: Double?
     var userRatingCount: Int?
+    var primaryGenreId: Int?
     var primaryGenreName: String?
 }
