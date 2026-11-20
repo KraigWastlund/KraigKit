@@ -41,8 +41,8 @@ actor MoreAppsIconLoader {
 
     private func fetch(_ id: String) async -> Data? {
         guard let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: id) else { return nil }
-        guard let body = await body(from: lookup) else { return nil }
-        guard let artwork = AppStoreArtworkLookup.artworkURL(from: body) else { return nil }
+        guard let lookupBody = await body(from: lookup) else { return nil }
+        guard let artwork = AppStoreArtworkLookup.artworkURL(from: lookupBody) else { return nil }
         guard let image = await body(from: artwork), AppStoreArtworkLookup.looksLikeImage(image) else { return nil }
         return image
     }
