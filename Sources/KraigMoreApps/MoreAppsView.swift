@@ -297,7 +297,12 @@ private struct MoreAppsAppRow: View {
 
     private var caption: String? {
         guard live?.found == true else { return nil }
-        return MoreAppsDisplay.caption(genre: live?.primaryGenreName, rating: live?.averageUserRating)
+        return MoreAppsDisplay.genreCaption(
+            id: live?.primaryGenreId,
+            fallbackName: live?.primaryGenreName,
+            rating: live?.averageUserRating,
+            ratingCount: live?.userRatingCount
+        )
     }
 
     private var accessibilityName: String {

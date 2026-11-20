@@ -18,19 +18,25 @@ enum MoreAppsDisplay {
         lhs.trimmingCharacters(in: .whitespacesAndNewlines) == rhs.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// `Games · ★ 4.8`. Empty when neither piece is present.
-    static func caption(genre: String?, rating: Double?) -> String? {
+    /// Genre, then stars when the store sent both a rating and a count of at least 1.
+    static func caption(genre: String?, rating: Double?, ratingCount: Int?) -> String? {
         var parts: [String] = []
         if let genre {
             let trimmed = genre.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { parts.append(trimmed) }
         }
-        if let rating, rating > 0 {
+        if let rating, let ratingCount, ratingCount >= 1 {
             let formatted = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rating)
             parts.append("★ \(formatted)")
         }
         guard !parts.isEmpty else { return nil }
         return parts.joined(separator: " · ")
+    }
+
+    static func genreCaption(id: Int?, fallbackName: String?, rating: Double?, ratingCount: Int?) -> String? {
+        let localized = id.flatMap(MoreAppsCopy.genreName(id:))
+        let name = localized ?? fallbackName
+        return caption(genre: name, rating: rating, ratingCount: ratingCount)
     }
 
     static func actionTitle(

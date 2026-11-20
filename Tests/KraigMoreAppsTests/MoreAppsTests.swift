@@ -205,8 +205,13 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertEqual(record.tagline, "Bouncy levels with a friend.")
         XCTAssertEqual(record.averageUserRating ?? 0, 4.8, accuracy: 0.01)
         XCTAssertEqual(record.userRatingCount, 12)
+        XCTAssertEqual(record.primaryGenreId, 6014)
         XCTAssertEqual(record.primaryGenreName, "Games")
-        XCTAssertEqual(MoreAppsDisplay.caption(genre: record.primaryGenreName, rating: record.averageUserRating), "Games · ★ 4.8")
+        let games = MoreAppsCopy.genreName(id: 6014)
+        XCTAssertEqual(
+            MoreAppsDisplay.genreCaption(id: record.primaryGenreId, fallbackName: record.primaryGenreName, rating: record.averageUserRating, ratingCount: record.userRatingCount),
+            "\(games ?? "") · ★ 4.8"
+        )
         let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: "id6450435508", country: "us", language: "en_us")
         XCTAssertEqual(lookup?.absoluteString, "https://itunes.apple.com/lookup?id=6450435508&country=us&lang=en_us")
         XCTAssertTrue(lookup?.query?.contains("country=us") == true)
@@ -367,6 +372,34 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertEqual(MoreAppsLayout.horizontalPadding, 24)
         XCTAssertEqual(MoreAppsLayout.verticalPadding, 16)
         XCTAssertEqual(MoreAppsLayout.rowSpacing, 12)
+    }
+
+    func testGenreMappingAndMissingRating() {
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6014), MoreAppsCopy.text("Games", fallbackKey: "Games", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6010), MoreAppsCopy.text("Navigation", fallbackKey: "Navigation", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6003), MoreAppsCopy.text("Travel", fallbackKey: "Travel", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6004), MoreAppsCopy.text("Sports", fallbackKey: "Sports", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6016), MoreAppsCopy.text("Entertainment", fallbackKey: "Entertainment", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6002), MoreAppsCopy.text("Utilities", fallbackKey: "Utilities", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6012), MoreAppsCopy.text("Lifestyle", fallbackKey: "Lifestyle", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6013), MoreAppsCopy.text("Health & Fitness", fallbackKey: "Health & Fitness", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6011), MoreAppsCopy.text("Music", fallbackKey: "Music", comment: "App Store genre."))
+        XCTAssertEqual(MoreAppsCopy.genreName(id: 6007), MoreAppsCopy.text("Productivity", fallbackKey: "Productivity", comment: "App Store genre."))
+        XCTAssertNil(MoreAppsCopy.genreName(id: 9999))
+        XCTAssertEqual(
+            MoreAppsDisplay.genreCaption(id: 9999, fallbackName: "Education", rating: 4.2, ratingCount: 3),
+            "Education · ★ 4.2"
+        )
+        XCTAssertEqual(MoreAppsDisplay.genreCaption(id: nil, fallbackName: "  ", rating: nil, ratingCount: nil), nil)
+        XCTAssertEqual(MoreAppsCopy.resolved(fromApp: "Spiele", key: "Games", fromModule: "Games"), "Spiele")
+        XCTAssertEqual(MoreAppsCopy.resolved(fromApp: "Games", key: "Games", fromModule: "Games"), "Games")
+        XCTAssertEqual(MoreAppsDisplay.caption(genre: "Games", rating: 4.8, ratingCount: nil), "Games")
+        XCTAssertEqual(MoreAppsDisplay.caption(genre: "Games", rating: nil, ratingCount: 12), "Games")
+        XCTAssertEqual(MoreAppsDisplay.caption(genre: "Games", rating: 4.8, ratingCount: 0), "Games")
+        XCTAssertFalse(MoreAppsDisplay.caption(genre: "Games", rating: nil, ratingCount: nil)?.contains("·") == true)
+        XCTAssertEqual(MoreAppsDisplay.caption(genre: nil, rating: 4.8, ratingCount: 12), "★ 4.8")
+        XCTAssertNil(MoreAppsDisplay.caption(genre: nil, rating: 4.8, ratingCount: nil))
+        XCTAssertNil(MoreAppsDisplay.caption(genre: " ", rating: nil, ratingCount: nil))
     }
 }
 

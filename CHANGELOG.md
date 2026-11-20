@@ -1,6 +1,12 @@
 # Changelog
 
-Versions follow the tags. 0.3.0 is the unreleased work on top of 0.2.10.
+Versions follow the tags. 0.3.1 is the unreleased work on top of 0.3.0.
+
+## 0.3.1
+
+- More Apps strings are taken from the app catalog when it defines the same key, and otherwise from the kit catalog.
+- Known App Store genres are localized from `primaryGenreId`. An unknown id uses `primaryGenreName`. German is included for those genres and the row chrome.
+- Stars show only when the lookup includes both `averageUserRating` and a `userRatingCount` of at least 1.
 
 ## 0.3.0
 
