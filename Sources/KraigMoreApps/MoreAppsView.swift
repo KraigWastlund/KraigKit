@@ -21,6 +21,10 @@ public struct MoreAppsStyle: Equatable, Sendable {
     public var subtitleColor: Color?
     public var captionFont: Font?
     public var captionColor: Color?
+    /// Row button when the other app is installed. Nil uses the module string catalog.
+    public var openTitle: String?
+    /// Row button when the other app is not installed. Nil uses the module string catalog.
+    public var viewTitle: String?
 
     public init(
         tint: Color? = nil,
@@ -34,7 +38,9 @@ public struct MoreAppsStyle: Equatable, Sendable {
         subtitleFont: Font? = nil,
         subtitleColor: Color? = nil,
         captionFont: Font? = nil,
-        captionColor: Color? = nil
+        captionColor: Color? = nil,
+        openTitle: String? = nil,
+        viewTitle: String? = nil
     ) {
         self.tint = tint
         self.background = background
@@ -48,6 +54,16 @@ public struct MoreAppsStyle: Equatable, Sendable {
         self.subtitleColor = subtitleColor
         self.captionFont = captionFont
         self.captionColor = captionColor
+        self.openTitle = openTitle
+        self.viewTitle = viewTitle
+    }
+
+    /// Button words from the host's own localized resources.
+    public func buttonTitles(open: LocalizedStringResource, view: LocalizedStringResource) -> MoreAppsStyle {
+        var copy = self
+        copy.openTitle = String(localized: open)
+        copy.viewTitle = String(localized: view)
+        return copy
     }
 
     public static let system = MoreAppsStyle()
@@ -68,35 +84,6 @@ extension View {
     /// Applies ``MoreAppsStyle`` to More Apps views in this view.
     public func moreAppsStyle(_ style: MoreAppsStyle) -> some View {
         environment(\.moreAppsStyle, style)
-    }
-
-    /// Presents an App Store banner for one other app while `isPresented` is true.
-    /// The app is chosen from the catalog with the current bundle id removed.
-    public func moreAppsOverlay(
-        isPresented: Binding<Bool>,
-        overrides: [MoreApp] = [],
-        additional: [MoreApp] = [],
-        sourceBundleIdentifier: String = Bundle.main.bundleIdentifier ?? "",
-        sourceSlug: String? = nil,
-        providerToken: String? = nil,
-        chooseIndex: @escaping (Int) -> Int = { count in Int.random(in: 0..<count) }
-    ) -> some View {
-        let merged = MoreAppsCatalog.entries(overrides: overrides, additional: additional, hiding: nil)
-        let token = MoreAppsCampaign.token(
-            sourceBundleIdentifier: sourceBundleIdentifier,
-            catalog: merged,
-            sourceSlug: sourceSlug
-        )
-        return modifier(
-            MoreAppsOverlayModifier(
-                isPresented: isPresented,
-                apps: merged,
-                sourceBundleIdentifier: sourceBundleIdentifier,
-                campaignToken: token,
-                providerToken: providerToken,
-                chooseIndex: chooseIndex
-            )
-        )
     }
 }
 
@@ -136,6 +123,8 @@ public struct MoreAppsView: View {
     private let apps: [MoreAppsListedApp]
     private let campaignToken: String
     private let providerToken: String?
+    private let presentation: MoreAppsPresentation
+    private let lookup: MoreAppsLookupLocale
 
     public init(
         overrides: [MoreApp] = [],
@@ -143,7 +132,9 @@ public struct MoreAppsView: View {
         sourceBundleIdentifier: String = Bundle.main.bundleIdentifier ?? "",
         sourceSlug: String? = nil,
         providerToken: String? = nil,
-        title: String = "More Apps"
+        title: String = MoreAppsCopy.moreApps,
+        presentation: MoreAppsPresentation = .appStoreApp,
+        lookup: MoreAppsLookupLocale = .device
     ) {
         let merged = MoreAppsCatalog.entries(overrides: overrides, additional: additional, hiding: nil)
         self.apps = MoreAppsCatalog.listed(overrides: overrides, additional: additional, hiding: nil)
@@ -155,6 +146,8 @@ public struct MoreAppsView: View {
         )
         self.providerToken = providerToken
         self.title = title
+        self.presentation = presentation
+        self.lookup = lookup
     }
 
     /// `apps` replaces the built-in list. The source bundle id is still hidden.
@@ -164,7 +157,9 @@ public struct MoreAppsView: View {
         sourceBundleIdentifier: String = Bundle.main.bundleIdentifier ?? "",
         sourceSlug: String? = nil,
         providerToken: String? = nil,
-        title: String = "More Apps"
+        title: String = MoreAppsCopy.moreApps,
+        presentation: MoreAppsPresentation = .appStoreApp,
+        lookup: MoreAppsLookupLocale = .device
     ) {
         let merged = MoreAppsCatalog.builtIn + apps
         self.apps = apps.filter { $0.bundleIdentifier != sourceBundleIdentifier }.map { app in
@@ -179,6 +174,8 @@ public struct MoreAppsView: View {
         )
         self.providerToken = providerToken
         self.title = title
+        self.presentation = presentation
+        self.lookup = lookup
     }
 
     public var body: some View {
@@ -186,7 +183,7 @@ public struct MoreAppsView: View {
         ScrollView {
             VStack(spacing: MoreAppsLayout.rowSpacing) {
                 if apps.isEmpty {
-                    Text("No other apps")
+                    Text(MoreAppsCopy.noOtherApps)
                         .font(style.taglineFont ?? .subheadline)
                         .foregroundStyle(style.secondary ?? .secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,7 +192,7 @@ public struct MoreAppsView: View {
                         Button {
                             pendingOpen = PendingOpen(token: UUID(), app: listed.app)
                         } label: {
-                            MoreAppsAppRow(listed: listed, style: style)
+                            MoreAppsAppRow(listed: listed, style: style, lookup: lookup)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(MoreAppsAccessibility.rowIdentifier(listed.app.bundleIdentifier))
@@ -225,7 +222,7 @@ public struct MoreAppsView: View {
                 },
                 presentStore: { storeRequest = $0 },
                 openWeb: { url in openURL(url) },
-                prefersInAppStore: MoreAppsSystemOpen.prefersInAppStore
+                presentation: presentation
             )
         }
     }
@@ -242,7 +239,7 @@ public struct MoreAppsLinkRow: View {
     private let title: String
     private let subtitle: String
 
-    public init(title: String = "More Apps", subtitle: String = "Other apps from Kraig") {
+    public init(title: String = MoreAppsCopy.moreApps, subtitle: String = MoreAppsCopy.otherApps) {
         self.title = title
         self.subtitle = subtitle
     }
@@ -266,12 +263,12 @@ public struct MoreAppsLinkRow: View {
 private struct MoreAppsAppRow: View {
     let listed: MoreAppsListedApp
     let style: MoreAppsStyle
+    let lookup: MoreAppsLookupLocale
 
     @ScaledMetric(relativeTo: .headline) private var iconSide = MoreAppsLayout.iconSize
     @State private var live: MoreAppsLiveMetadata?
     @State private var storeIcon: Image?
     @State private var placeholder = false
-    @State private var actionTitle = "View"
 
     private var app: MoreApp { listed.app }
     private var accent: Color { style.tint ?? Color.accentColor }
@@ -305,6 +302,14 @@ private struct MoreAppsAppRow: View {
 
     private var accessibilityName: String {
         tagline.isEmpty ? name : "\(name), \(tagline)"
+    }
+
+    private var actionTitle: String {
+        MoreAppsActionTitle.current(
+            universalLink: app.universalLink,
+            openTitle: style.openTitle ?? MoreAppsCopy.openTitle,
+            viewTitle: style.viewTitle ?? MoreAppsCopy.viewTitle
+        )
     }
 
     var body: some View {
@@ -353,7 +358,7 @@ private struct MoreAppsAppRow: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName)
-        .accessibilityHint("App Store")
+        .accessibilityHint(MoreAppsCopy.appStoreHint)
         .task(id: app.appStoreID) {
             await load()
         }
@@ -436,14 +441,13 @@ private struct MoreAppsAppRow: View {
 
     private func load() async {
         let id = app.appStoreID
-        actionTitle = MoreAppsActionTitle.current(universalLink: app.universalLink)
-        let warm = await MoreAppsMetadataLoader.shared.cached(appStoreID: id)
+        let warm = await MoreAppsMetadataLoader.shared.cached(appStoreID: id, locale: lookup)
         if warm == nil {
             placeholder = true
         } else {
             apply(warm)
         }
-        let loaded = await MoreAppsMetadataLoader.shared.load(appStoreID: id)
+        let loaded = await MoreAppsMetadataLoader.shared.load(appStoreID: id, locale: lookup)
         placeholder = false
         apply(loaded)
     }
@@ -474,13 +478,13 @@ private struct MoreAppsShimmer: ViewModifier {
 
 @MainActor
 private enum MoreAppsActionTitle {
-    static func current(universalLink: URL?) -> String {
+    static func current(universalLink: URL?, openTitle: String, viewTitle: String) -> String {
         #if os(iOS)
-        MoreAppsDisplay.actionTitle(universalLink: universalLink) { url in
+        MoreAppsDisplay.actionTitle(universalLink: universalLink, canOpen: { url in
             UIApplication.shared.canOpenURL(url)
-        }
+        }, openTitle: openTitle, viewTitle: viewTitle)
         #else
-        MoreAppsDisplay.actionTitle(universalLink: universalLink) { _ in false }
+        MoreAppsDisplay.actionTitle(universalLink: universalLink, canOpen: { _ in false }, openTitle: openTitle, viewTitle: viewTitle)
         #endif
     }
 }
@@ -530,50 +534,3 @@ private enum MoreAppsCanvas {
     }
 }
 
-private struct MoreAppsOverlayModifier: ViewModifier {
-    @Binding var isPresented: Bool
-    let apps: [MoreApp]
-    let sourceBundleIdentifier: String
-    let campaignToken: String
-    let providerToken: String?
-    let chooseIndex: (Int) -> Int
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if isPresented {
-                    sync(true)
-                }
-            }
-            .onChange(of: isPresented) { _, show in
-                sync(show)
-            }
-    }
-
-    private func sync(_ show: Bool) {
-        #if os(iOS)
-        if show {
-            guard let app = MoreAppsSelection.pick(
-                from: apps,
-                hiding: sourceBundleIdentifier,
-                index: chooseIndex
-            ) else {
-                return
-            }
-            MoreAppsOverlayPresenter.onUserDismiss = {
-                isPresented = false
-            }
-            MoreAppsOverlayPresenter.present(
-                app: app,
-                campaignToken: campaignToken,
-                providerToken: providerToken
-            )
-        } else {
-            MoreAppsOverlayPresenter.onUserDismiss = nil
-            MoreAppsOverlayPresenter.dismiss()
-        }
-        #else
-        _ = (show, apps, sourceBundleIdentifier, campaignToken, providerToken, chooseIndex)
-        #endif
-    }
-}

@@ -2,7 +2,9 @@ import Foundation
 
 @MainActor
 enum MoreAppsOpening {
-    /// Tries the universal link with no `canOpenURL` check. A failure, or no link, presents the in-app store on iOS.
+    static let defaultPresentation = MoreAppsPresentation.appStoreApp
+
+    /// Tries the universal link first. Otherwise opens the App Store app, or the in-app sheet when asked.
     static func open(
         app: MoreApp,
         campaignToken: String,
@@ -10,7 +12,7 @@ enum MoreAppsOpening {
         openUniversalLink: @MainActor (URL) async -> Bool,
         presentStore: @MainActor (MoreAppsStoreRequest) -> Void,
         openWeb: @MainActor (URL) -> Void,
-        prefersInAppStore: Bool
+        presentation: MoreAppsPresentation = defaultPresentation
     ) async {
         if let link = app.universalLink {
             if await openUniversalLink(link) {
@@ -24,10 +26,11 @@ enum MoreAppsOpening {
         ) else {
             return
         }
-        if prefersInAppStore {
-            presentStore(request)
-        } else {
+        switch presentation {
+        case .appStoreApp:
             openWeb(request.webURL)
+        case .storeSheet:
+            presentStore(request)
         }
     }
 }

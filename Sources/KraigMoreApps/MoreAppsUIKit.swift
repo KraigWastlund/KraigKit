@@ -6,8 +6,6 @@ import SwiftUI
 
 @MainActor
 enum MoreAppsSystemOpen {
-    static let prefersInAppStore = true
-
     static func openUniversalLink(_ url: URL) async -> Bool {
         await withCheckedContinuation { continuation in
             UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { success in
@@ -50,56 +48,6 @@ extension MoreAppsStoreRequest {
             parameters[SKStoreProductParameterProviderToken] = providerToken
         }
         return parameters
-    }
-}
-
-@MainActor
-enum MoreAppsOverlayPresenter {
-    private static var current: SKOverlay?
-    private static let delegate = OverlayDismissDelegate()
-    static var onUserDismiss: (@MainActor () -> Void)?
-
-    static func present(app: MoreApp, campaignToken: String, providerToken: String?) {
-        guard let scene = MoreAppsScenes.foregroundScene() else { return }
-        guard let request = MoreAppsStoreRequest.make(
-            appStoreID: app.appStoreID,
-            campaignToken: campaignToken,
-            providerToken: providerToken
-        ) else {
-            return
-        }
-        let configuration = SKOverlay.AppConfiguration(appIdentifier: request.appStoreID, position: .bottom)
-        configuration.campaignToken = request.campaignToken
-        if let provider = request.providerToken, !provider.isEmpty {
-            configuration.providerToken = provider
-        }
-        delegate.onDismiss = {
-            let finish = onUserDismiss
-            onUserDismiss = nil
-            finish?()
-        }
-        let overlay = SKOverlay(configuration: configuration)
-        overlay.delegate = delegate
-        current = overlay
-        overlay.present(in: scene)
-    }
-
-    static func dismiss() {
-        guard let scene = MoreAppsScenes.foregroundScene() else {
-            current = nil
-            return
-        }
-        SKOverlay.dismiss(in: scene)
-        current = nil
-    }
-}
-
-@MainActor
-private final class OverlayDismissDelegate: NSObject, @preconcurrency SKOverlayDelegate {
-    var onDismiss: @MainActor () -> Void = {}
-
-    func storeOverlayDidFinishDismissal(_ overlay: SKOverlay, transitionContext: SKOverlay.TransitionContext) {
-        onDismiss()
     }
 }
 
@@ -165,8 +113,6 @@ struct MoreAppsStoreHost: UIViewControllerRepresentable {
 #else
 @MainActor
 enum MoreAppsSystemOpen {
-    static let prefersInAppStore = false
-
     static func openUniversalLink(_ url: URL) async -> Bool {
         _ = url
         return false

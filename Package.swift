@@ -115,6 +115,9 @@ let package = Package(
             dependencies: [
                 "KraigShare",
             ],
+            resources: [
+                .process("Resources"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

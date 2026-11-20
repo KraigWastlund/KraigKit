@@ -1,6 +1,14 @@
 # Changelog
 
-Versions follow the tags. 0.2.10 is the unreleased work on top of 0.2.9.
+Versions follow the tags. 0.3.0 is the unreleased work on top of 0.2.10.
+
+## 0.3.0
+
+- Breaking: `moreAppsOverlay` and the App Store banner (`SKOverlay`) are removed. More Apps is only the Settings row.
+- The iTunes lookup sends `country` and `lang`, defaulting to the device locale (`us` and `en_us` when those are missing). The cache key includes both, and the host can override them with `MoreAppsLookupLocale`.
+- A row opens the App Store app by default (`MoreAppsPresentation.appStoreApp`). `storeSheet` still presents the in-app store. Installed apps still open through their universal link.
+- More Apps chrome (`Open`, `View`, `More Apps`, and the other row strings) is in the module string catalog. `MoreAppsStyle.openTitle` and `viewTitle` override the button.
+- Boing’s bundled tagline is “Bounce, break bricks and beat your best round.”
 
 ## 0.2.10
 

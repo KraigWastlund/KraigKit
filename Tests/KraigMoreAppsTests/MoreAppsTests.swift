@@ -16,7 +16,7 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertEqual(MoreAppsCatalog.lostInSpacey.slug, "spacey")
         XCTAssertEqual(MoreAppsCatalog.lostInSpacey.tagline, "Get home before the void takes you.")
         XCTAssertEqual(MoreAppsCatalog.rideSpeed.tagline, "Speedometer, map and altimeter built for motorcyclists.")
-        XCTAssertEqual(MoreAppsCatalog.boing.tagline, "Bouncy fun from Kraig.")
+        XCTAssertEqual(MoreAppsCatalog.boing.tagline, "Bounce, break bricks and beat your best round.")
         XCTAssertNil(MoreAppsCatalog.lostInSpacey.universalLink)
         XCTAssertEqual(MoreAppsCatalog.rideSpeed.appStoreID, "1507079238")
         XCTAssertEqual(MoreAppsCatalog.rideSpeed.slug, "ridespeed")
@@ -137,7 +137,7 @@ final class MoreAppsTests: XCTestCase {
             },
             presentStore: { presented.append($0) },
             openWeb: { web.append($0) },
-            prefersInAppStore: true
+            presentation: .storeSheet
         )
         XCTAssertEqual(opened.map(\.absoluteString), ["https://links.example.com/boing"])
         XCTAssertTrue(presented.isEmpty)
@@ -150,7 +150,7 @@ final class MoreAppsTests: XCTestCase {
             openUniversalLink: { _ in false },
             presentStore: { presented.append($0) },
             openWeb: { web.append($0) },
-            prefersInAppStore: true
+            presentation: .storeSheet
         )
         XCTAssertEqual(presented.count, 1)
         XCTAssertEqual(presented[0].campaignToken, "spacey-moreapps")
@@ -168,21 +168,28 @@ final class MoreAppsTests: XCTestCase {
             },
             presentStore: { presented.append($0) },
             openWeb: { web.append($0) },
-            prefersInAppStore: false
+            presentation: .appStoreApp
         )
         XCTAssertTrue(presented.isEmpty)
         XCTAssertEqual(web.first?.absoluteString, "https://apps.apple.com/app/id1507079238?ct=boing-moreapps&mt=8")
     }
 
-    func testOverlayPickSkipsTheCurrentApp() {
-        let picked = MoreAppsSelection.pick(from: MoreAppsCatalog.builtIn, hiding: "com.ktw.boing") { index in
-            XCTAssertEqual(index, 2)
-            return 1
-        }
-        XCTAssertEqual(picked?.slug, "ridespeed")
-        XCTAssertNil(MoreAppsSelection.pick(from: [MoreAppsCatalog.boing], hiding: "com.ktw.boing") { _ in 0 })
-        let wrapped = MoreAppsSelection.pick(from: MoreAppsCatalog.builtIn, hiding: "com.ktw.spacey") { _ in -1 }
-        XCTAssertEqual(wrapped?.slug, "boing")
+    func testDefaultPresentationOpensTheAppStoreApp() async {
+        XCTAssertEqual(MoreAppsOpening.defaultPresentation, .appStoreApp)
+        var presented: [MoreAppsStoreRequest] = []
+        var web: [URL] = []
+        await MoreAppsOpening.open(
+            app: MoreAppsCatalog.rideSpeed,
+            campaignToken: "boing-moreapps",
+            providerToken: nil,
+            openUniversalLink: { _ in false },
+            presentStore: { presented.append($0) },
+            openWeb: { web.append($0) }
+        )
+        XCTAssertTrue(presented.isEmpty)
+        let storeURL = web.first?.absoluteString ?? ""
+        XCTAssertTrue(storeURL.contains("https://apps.apple.com/app/id1507079238"))
+        XCTAssertTrue(storeURL.contains("ct=boing-moreapps"))
     }
 
     func testLookupFixturePrefers512() throws {
@@ -200,11 +207,21 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertEqual(record.userRatingCount, 12)
         XCTAssertEqual(record.primaryGenreName, "Games")
         XCTAssertEqual(MoreAppsDisplay.caption(genre: record.primaryGenreName, rating: record.averageUserRating), "Games · ★ 4.8")
-        XCTAssertEqual(
-            AppStoreArtworkLookup.lookupURL(appStoreID: "id6450435508")?.absoluteString,
-            "https://itunes.apple.com/lookup?id=6450435508"
+        let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: "id6450435508", country: "us", language: "en_us")
+        XCTAssertEqual(lookup?.absoluteString, "https://itunes.apple.com/lookup?id=6450435508&country=us&lang=en_us")
+        XCTAssertTrue(lookup?.query?.contains("country=us") == true)
+        XCTAssertTrue(lookup?.query?.contains("lang=en_us") == true)
+        XCTAssertNil(AppStoreArtworkLookup.lookupURL(appStoreID: "not-a-number", country: "us", language: "en_us"))
+        XCTAssertEqual(AppStoreArtworkLookup.cacheKey(appStoreID: "6450435508", country: "US", language: "EN-US"), "6450435508-us-en_us")
+        XCTAssertNotEqual(
+            AppStoreArtworkLookup.cacheKey(appStoreID: "6450435508", country: "us", language: "en_us"),
+            AppStoreArtworkLookup.cacheKey(appStoreID: "6450435508", country: "gb", language: "en_gb")
         )
-        XCTAssertNil(AppStoreArtworkLookup.lookupURL(appStoreID: "not-a-number"))
+        let french = Locale(identifier: "fr_CA")
+        XCTAssertEqual(AppStoreArtworkLookup.countryCode(nil, locale: french), "ca")
+        XCTAssertEqual(AppStoreArtworkLookup.languageCode(nil, locale: french), "fr_ca")
+        XCTAssertEqual(MoreAppsLookupLocale(country: "GB", language: "en-GB").country, "gb")
+        XCTAssertEqual(MoreAppsLookupLocale(country: "GB", language: "en-GB").language, "en_gb")
     }
 
     func testLookupFallsBackAndRejectsBadURLs() throws {
@@ -299,6 +316,26 @@ final class MoreAppsTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func testLocaleChangeUsesADifferentCacheKey() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MoreApps-locale-\(UUID().uuidString)", isDirectory: true)
+        let log = MoreAppsFetchLog(lookup: Data(#"{"resultCount":0,"results":[]}"#.utf8))
+        let loader = MoreAppsMetadataLoader(directory: directory, fetch: { url in
+            await log.record(url)
+        })
+        let unitedStates = MoreAppsLookupLocale(country: "us", language: "en_us")
+        let britain = MoreAppsLookupLocale(country: "gb", language: "en_gb")
+        _ = await loader.load(appStoreID: "1507079238", locale: unitedStates)
+        let afterUnitedStates = await log.count()
+        XCTAssertEqual(afterUnitedStates, 1)
+        _ = await loader.load(appStoreID: "1507079238", locale: unitedStates)
+        let afterRepeat = await log.count()
+        XCTAssertEqual(afterRepeat, 1)
+        _ = await loader.load(appStoreID: "1507079238", locale: britain)
+        let afterBritain = await log.count()
+        XCTAssertEqual(afterBritain, 2)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     func testIconFallsBackToAMonogram() {
         XCTAssertEqual(MoreAppsIcons.monogram(for: "Lost in Spacey"), "L")
         XCTAssertEqual(MoreAppsIcons.monogram(for: "  "), "?")
@@ -323,8 +360,7 @@ final class MoreAppsTests: XCTestCase {
             providerToken: "provider-token"
         )
         _ = MoreAppsLinkRow()
-            .moreAppsStyle(MoreAppsStyle(tint: .accentColor, rowBackground: .clear))
-            .moreAppsOverlay(isPresented: .constant(false), sourceBundleIdentifier: "com.ktw.boing", chooseIndex: { _ in 0 })
+            .moreAppsStyle(MoreAppsStyle(tint: .accentColor, rowBackground: .clear, openTitle: "Open now", viewTitle: "See"))
         XCTAssertEqual(MoreAppsAccessibility.rowIdentifier("com.ktw.boing"), "kraigkit.moreapps.row.com.ktw.boing")
         XCTAssertEqual(MoreAppsLayout.iconSize, 60)
         XCTAssertEqual(MoreAppsLayout.iconCornerRadius(for: 60), 60 * 0.2237, accuracy: 0.001)

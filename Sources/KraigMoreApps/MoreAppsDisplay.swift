@@ -33,8 +33,34 @@ enum MoreAppsDisplay {
         return parts.joined(separator: " · ")
     }
 
-    static func actionTitle(universalLink: URL?, canOpen: (URL) -> Bool) -> String {
-        guard let universalLink, canOpen(universalLink) else { return "View" }
-        return "Open"
+    static func actionTitle(
+        universalLink: URL?,
+        canOpen: (URL) -> Bool,
+        openTitle: String = "Open",
+        viewTitle: String = "View"
+    ) -> String {
+        guard let universalLink, canOpen(universalLink) else { return viewTitle }
+        return openTitle
     }
+}
+
+/// Where a row opens the App Store when the other app is not installed.
+public enum MoreAppsPresentation: String, Sendable, Equatable {
+    /// `https://apps.apple.com/app/id…` in the App Store app. No in-app close button.
+    case appStoreApp
+    /// `SKStoreProductViewController` inside the host app.
+    case storeSheet
+}
+
+/// Country and language sent to the iTunes lookup. Included in the cache key.
+public struct MoreAppsLookupLocale: Sendable, Equatable {
+    public var country: String
+    public var language: String
+
+    public init(country: String? = nil, language: String? = nil, locale: Locale = .current) {
+        self.country = AppStoreArtworkLookup.countryCode(country, locale: locale)
+        self.language = AppStoreArtworkLookup.languageCode(language, locale: locale)
+    }
+
+    public static var device: MoreAppsLookupLocale { MoreAppsLookupLocale() }
 }
