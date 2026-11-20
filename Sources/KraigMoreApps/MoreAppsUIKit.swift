@@ -2,6 +2,7 @@ import Foundation
 #if os(iOS)
 import StoreKit
 import UIKit
+import SwiftUI
 
 @MainActor
 enum MoreAppsSystemOpen {
@@ -67,7 +68,7 @@ enum MoreAppsOverlayPresenter {
         ) else {
             return
         }
-        let configuration = SKOverlay.AppConfiguration(appIdentifier: request.appStoreID)
+        let configuration = SKOverlay.AppConfiguration(appIdentifier: request.appStoreID, position: .bottom)
         configuration.campaignToken = request.campaignToken
         if let provider = request.providerToken, !provider.isEmpty {
             configuration.providerToken = provider
@@ -94,7 +95,7 @@ enum MoreAppsOverlayPresenter {
 }
 
 @MainActor
-private final class OverlayDismissDelegate: NSObject, SKOverlayDelegate {
+private final class OverlayDismissDelegate: NSObject, @preconcurrency SKOverlayDelegate {
     var onDismiss: @MainActor () -> Void = {}
 
     func storeOverlayDidFinishDismissal(_ overlay: SKOverlay, transitionContext: SKOverlay.TransitionContext) {
@@ -121,7 +122,7 @@ struct MoreAppsStoreHost: UIViewControllerRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, SKStoreProductViewControllerDelegate {
+    final class Coordinator: NSObject, @preconcurrency SKStoreProductViewControllerDelegate {
         var request: Binding<MoreAppsStoreRequest?>
         private var presentedID: String?
 
