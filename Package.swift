@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "KraigRating", targets: ["KraigRating"]),
         .library(name: "KraigWhatsNew", targets: ["KraigWhatsNew"]),
         .library(name: "KraigFeedback", targets: ["KraigFeedback"]),
+        .library(name: "KraigMoreApps", targets: ["KraigMoreApps"]),
     ],
     dependencies: [
         .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "13.1.1"),
@@ -77,12 +78,18 @@ let package = Package(
             dependencies: [
                 "KraigLogging",
             ],
+            resources: [
+                .copy("PrivacyInfo.xcprivacy"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
         ),
         .target(
             name: "KraigWhatsNew",
+            resources: [
+                .copy("PrivacyInfo.xcprivacy"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
@@ -97,6 +104,16 @@ let package = Package(
             ],
             resources: [
                 .process("Resources"),
+                .copy("PrivacyInfo.xcprivacy"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "KraigMoreApps",
+            dependencies: [
+                "KraigShare",
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -114,6 +131,19 @@ let package = Package(
             dependencies: [
                 "KraigCrashlytics",
                 "KraigLogging",
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "KraigMoreAppsTests",
+            dependencies: [
+                "KraigMoreApps",
+                "KraigShare",
+            ],
+            resources: [
+                .copy("Resources/lookup.json"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -191,6 +221,7 @@ let package = Package(
                 "KraigRating",
                 "KraigWhatsNew",
                 "KraigFeedback",
+                "KraigMoreApps",
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),

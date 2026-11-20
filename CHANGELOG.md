@@ -1,6 +1,15 @@
 # Changelog
 
-Versions follow the tags. 0.2.8 is the unreleased work on top of 0.2.7.
+Versions follow the tags. 0.2.9 is the unreleased work on top of 0.2.8.
+
+## 0.2.9
+
+- `KraigMoreApps` lists Lost in Spacey, RideSpeed, and Boing, hides the current bundle id, and lets an app override or add entries. A tap tries the entry's universal link, then presents the in-app store with `ct` like `boing-moreapps` and `pt` when a provider token is set. `.moreAppsOverlay(isPresented:)` shows one other app. The kit owns the list padding and spacing. `MoreAppsStyle` is colors and fonts.
+- A More Apps row with no `icon` or `iconAssetName` loads the App Store artwork (`artworkUrl512`, then `artworkUrl100`) over HTTPS. The icon is cached in memory and on disk and refreshes at most once a day. The monogram tile stays until the image arrives, or if the fetch fails.
+- `simulateAppCheckFailure` throws before the Firebase-configured check, so a missing Firebase app still returns `.appCheck`. The error includes HTTP 403 (`http 403` on the code line).
+- `FeedbackFormStyle.messageMinimumHeight` is deprecated and ignored.
+- `UserDefaultsFeedbackStore` replaces its rate-limit id after one hour with no read. `idleInterval` changes that hour. An id with no last-used time is replaced on the next read.
+- `KraigFeedback`, `KraigRating`, and `KraigWhatsNew` include `PrivacyInfo.xcprivacy` with `NSPrivacyAccessedAPICategoryUserDefaults` reason `CA92.1` and `NSPrivacyTracking` false. `KraigStoreKit` does not read `UserDefaults`.
 
 ## 0.2.8
 

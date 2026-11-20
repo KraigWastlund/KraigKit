@@ -27,12 +27,25 @@ public final class MemoryFeedbackStore: FeedbackStateStoring {
 
 @MainActor
 public final class UserDefaultsFeedbackStore: FeedbackStateStoring {
+    /// The rate-limit id rotates after this long with no read. One hour.
+    public static let defaultIdleInterval: TimeInterval = 60 * 60
+
     private let defaults: UserDefaults
     private let prefix: String
+    /// How long a rate-limit id survives with no read. The default is one hour, so the id is not a lifetime identifier.
+    public let idleInterval: TimeInterval
+    private let now: @MainActor () -> Date
 
-    public init(defaults: UserDefaults = .standard, prefix: String = "KraigFeedback.") {
+    public init(
+        defaults: UserDefaults = .standard,
+        prefix: String = "KraigFeedback.",
+        idleInterval: TimeInterval = UserDefaultsFeedbackStore.defaultIdleInterval,
+        now: @escaping @MainActor () -> Date = { @MainActor in Date() }
+    ) {
         self.defaults = defaults
         self.prefix = prefix
+        self.idleInterval = idleInterval
+        self.now = now
     }
 
     public var draft: String {
@@ -46,16 +59,31 @@ public final class UserDefaultsFeedbackStore: FeedbackStateStoring {
         }
     }
 
+    /// A random id for server rate limiting. Reading it counts as use.
+    /// After ``idleInterval`` with no read, or when the id has no last-used time, the next read replaces it.
     public var rateLimitKey: String {
-        get {
-            if let existing = defaults.string(forKey: prefix + "rateLimitKey"), !existing.isEmpty {
-                return existing
-            }
-            let created = UUID().uuidString
-            defaults.set(created, forKey: prefix + "rateLimitKey")
-            return created
+        get { currentRateLimitKey() }
+        set {
+            defaults.set(newValue, forKey: prefix + "rateLimitKey")
+            defaults.set(now().timeIntervalSince1970, forKey: prefix + "rateLimitUsedAt")
         }
-        set { defaults.set(newValue, forKey: prefix + "rateLimitKey") }
+    }
+
+    private func currentRateLimitKey() -> String {
+        let moment = now().timeIntervalSince1970
+        let keyName = prefix + "rateLimitKey"
+        let usedName = prefix + "rateLimitUsedAt"
+        let existing = defaults.string(forKey: keyName)
+        let usedAt = defaults.object(forKey: usedName) == nil ? nil : defaults.double(forKey: usedName)
+        let limit = max(idleInterval, 0)
+        if let existing, !existing.isEmpty, let usedAt, moment - usedAt < limit {
+            defaults.set(moment, forKey: usedName)
+            return existing
+        }
+        let created = UUID().uuidString
+        defaults.set(created, forKey: keyName)
+        defaults.set(moment, forKey: usedName)
+        return created
     }
 
     public var submissionDates: [Date] {

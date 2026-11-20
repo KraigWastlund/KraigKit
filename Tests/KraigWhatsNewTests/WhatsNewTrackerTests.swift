@@ -40,6 +40,15 @@ final class WhatsNewTrackerTests: XCTestCase {
         XCTAssertFalse(occasion.shouldShow)
     }
 
+    func testPrivacyManifestDeclaresUserDefaults() {
+        let text = ModulePrivacyManifest.text
+        XCTAssertTrue(text.contains("NSPrivacyAccessedAPICategoryUserDefaults"))
+        XCTAssertTrue(text.contains("CA92.1"))
+        XCTAssertTrue(text.contains("<key>NSPrivacyTracking</key>"))
+        XCTAssertTrue(text.contains("<false/>"))
+        XCTAssertFalse(text.contains("<true/>"))
+    }
+
     func testUserDefaultsStore() {
         let defaults = UserDefaults(suiteName: "KraigWhatsNewTests.\(UUID().uuidString)")!
         let store = UserDefaultsWhatsNewStore(defaults: defaults)

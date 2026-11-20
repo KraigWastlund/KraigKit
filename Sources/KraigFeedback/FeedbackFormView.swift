@@ -13,9 +13,15 @@ public struct FeedbackFormStyle: Equatable, Sendable {
     public var messageBackground: Color?
     /// Optional line under the status. Nil or empty hides it.
     public var footnote: String?
-    /// Stored so 0.2.6 call sites still compile. The form ignores this value.
+    /// Kept so 0.2.6 call sites still compile. The form ignores this value.
     /// The message box fills the sheet and its floor is ``FeedbackFormLayout/messageFloor`` (96 points).
-    public var messageMinimumHeight: CGFloat
+    @available(*, deprecated, message: "Ignored; the kit owns the layout")
+    public var messageMinimumHeight: CGFloat {
+        get { storedMessageMinimumHeight }
+        set { storedMessageMinimumHeight = newValue }
+    }
+
+    private var storedMessageMinimumHeight: CGFloat
     /// Stroke around the message box. Nil uses the system separator.
     public var messageBorderColor: Color?
     /// Stroke width around the message box. The default is 1.
@@ -40,12 +46,25 @@ public struct FeedbackFormStyle: Equatable, Sendable {
         self.sendFont = sendFont
         self.messageBackground = messageBackground
         self.footnote = footnote
-        self.messageMinimumHeight = messageMinimumHeight
+        self.storedMessageMinimumHeight = messageMinimumHeight
         self.messageBorderColor = messageBorderColor
         self.messageBorderWidth = messageBorderWidth
     }
 
     public static let system = FeedbackFormStyle()
+
+    public static func == (lhs: FeedbackFormStyle, rhs: FeedbackFormStyle) -> Bool {
+        lhs.tint == rhs.tint
+            && lhs.background == rhs.background
+            && lhs.foreground == rhs.foreground
+            && lhs.secondary == rhs.secondary
+            && lhs.sendFont == rhs.sendFont
+            && lhs.messageBackground == rhs.messageBackground
+            && lhs.footnote == rhs.footnote
+            && lhs.storedMessageMinimumHeight == rhs.storedMessageMinimumHeight
+            && lhs.messageBorderColor == rhs.messageBorderColor
+            && lhs.messageBorderWidth == rhs.messageBorderWidth
+    }
 }
 
 private struct FeedbackFormStyleKey: EnvironmentKey {

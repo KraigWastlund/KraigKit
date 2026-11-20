@@ -86,6 +86,15 @@ final class RatingGateTests: XCTestCase {
         XCTAssertEqual(gate.eligibility(), .eligible)
     }
 
+    func testPrivacyManifestDeclaresUserDefaults() {
+        let text = ModulePrivacyManifest.text
+        XCTAssertTrue(text.contains("NSPrivacyAccessedAPICategoryUserDefaults"))
+        XCTAssertTrue(text.contains("CA92.1"))
+        XCTAssertTrue(text.contains("<key>NSPrivacyTracking</key>"))
+        XCTAssertTrue(text.contains("<false/>"))
+        XCTAssertFalse(text.contains("<true/>"))
+    }
+
     func testUserDefaultsRoundTrip() {
         let defaults = UserDefaults(suiteName: "KraigRatingTests.\(UUID().uuidString)")!
         let store = UserDefaultsRatingStore(defaults: defaults)

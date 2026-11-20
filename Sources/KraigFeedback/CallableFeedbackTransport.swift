@@ -41,7 +41,8 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     private let call: @MainActor (FeedbackPayload) async throws -> Void
 
     /// The SDK fetches the one limited-use token (`requireLimitedUseAppCheckTokens`).
-    /// Pass `simulateAppCheckFailure` to throw ``FeedbackError/appCheck`` before any call. The default does not.
+    /// Pass `simulateAppCheckFailure` to throw ``FeedbackError/appCheck`` before the Firebase check and before any call.
+    /// The simulated failure includes HTTP 403. The default does not simulate a failure.
     public convenience init(
         functionName: String = "feedbackToGithub",
         simulateAppCheckFailure: Bool = false
@@ -130,9 +131,17 @@ public final class CallableFeedbackTransport: FeedbackTransport {
         return true
     }
 
-    /// The error ``submit`` throws when ``simulateAppCheckFailure`` is set. Same mapping as a token fetch from App Check.
+    /// The error ``submit`` throws when ``simulateAppCheckFailure`` is set.
+    /// The status is 403 so the code line includes `http 403`, matching an App Check rejection.
     static func simulatedAppCheckFailure() -> FeedbackCallFailure {
-        let error = NSError(domain: FeedbackFailureDetail.appCheckDomain, code: 0)
+        let error = NSError(
+            domain: FeedbackFailureDetail.appCheckDomain,
+            code: 0,
+            userInfo: [
+                "statusCode": 403,
+                NSLocalizedFailureReasonErrorKey: "HTTP status code: 403",
+            ]
+        )
         let classified = FeedbackFailureDetail.classify(error)
         return FeedbackCallFailure(error: classified.error, detail: classified.detail)
     }
@@ -145,14 +154,15 @@ public final class CallableFeedbackTransport: FeedbackTransport {
     }
 
     public func submit(_ payload: FeedbackPayload) async throws {
+        // Before the Firebase check, so a test without a configured app still gets `.appCheck`.
+        if simulateAppCheckFailure {
+            throw Self.simulatedAppCheckFailure()
+        }
         guard isConfigured() else {
             throw FeedbackError.notConfigured
         }
         // `hasInjectedTokenSource` does not add a fetch. App Check failures are classified from the SDK error.
         _ = hasInjectedTokenSource
-        if simulateAppCheckFailure {
-            throw Self.simulatedAppCheckFailure()
-        }
         do {
             try await call(payload)
         } catch let error as FeedbackError {
