@@ -1,53 +1,150 @@
 import Foundation
 
-/// Downloads an App Store icon and keeps it for a day.
-/// Memory is an `NSCache`. Disk is `Caches/KraigMoreApps/icons/<app id>`.
-actor MoreAppsIconLoader {
-    static let shared = MoreAppsIconLoader()
+/// Live App Store fields for one id. `found` is false when the lookup returned no results.
+struct MoreAppsLiveMetadata: Codable, Equatable, Sendable {
+    var found: Bool
+    var name: String?
+    var tagline: String?
+    var averageUserRating: Double?
+    var userRatingCount: Int?
+    var primaryGenreName: String?
+}
 
-    private let memory: NSCache<NSString, MoreAppsIconBytes>
-    private let session: URLSession
+struct MoreAppsLoaded: Equatable, Sendable {
+    var metadata: MoreAppsLiveMetadata
+    var image: Data?
+}
+
+/// Looks up an App Store listing and keeps the record, plus its icon, for a day.
+/// Memory is an `NSCache`. Disk is `Caches/KraigMoreApps/icons/<app id>.json` and `.img`.
+actor MoreAppsMetadataLoader {
+    static let shared = MoreAppsMetadataLoader()
+
+    private let memory: NSCache<NSString, MoreAppsCacheBox>
     private let directory: URL
     private let now: @Sendable () -> Date
     private let maxAge: TimeInterval
+    private let fetch: @Sendable (URL) async -> Data?
 
     init(
         session: URLSession = .shared,
         directory: URL? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
-        maxAge: TimeInterval = AppStoreArtworkLookup.refreshInterval
+        maxAge: TimeInterval = AppStoreArtworkLookup.refreshInterval,
+        fetch: (@Sendable (URL) async -> Data?)? = nil
     ) {
-        let cache = NSCache<NSString, MoreAppsIconBytes>()
+        let cache = NSCache<NSString, MoreAppsCacheBox>()
         cache.countLimit = 32
         self.memory = cache
-        self.session = session
         self.directory = directory ?? Self.defaultDirectory()
         self.now = now
         self.maxAge = maxAge
+        if let fetch {
+            self.fetch = fetch
+        } else {
+            self.fetch = { url in
+                await Self.sessionData(session, url: url)
+            }
+        }
+    }
+
+    /// Any cached record, including one past the refresh window. Does not hit the network.
+    func cached(appStoreID: String) -> MoreAppsLoaded? {
+        guard let id = AppStoreArtworkLookup.numericID(appStoreID) else { return nil }
+        return readLoaded(id)
+    }
+
+    func metadata(for appStoreID: String) async -> MoreAppsLiveMetadata? {
+        await load(appStoreID: appStoreID)?.metadata
     }
 
     func imageData(for appStoreID: String) async -> Data? {
+        await load(appStoreID: appStoreID)?.image
+    }
+
+    func load(appStoreID: String) async -> MoreAppsLoaded? {
         guard let id = AppStoreArtworkLookup.numericID(appStoreID) else { return nil }
-        if !AppStoreArtworkLookup.needsRefresh(fetchedAt: fetchedAt(id), now: now(), maxAge: maxAge),
-           let cached = cachedData(id) {
-            return cached
+        if let stored = read(id),
+           !AppStoreArtworkLookup.needsRefresh(fetchedAt: stored.fetchedAt, now: now(), maxAge: maxAge) {
+            return MoreAppsLoaded(metadata: stored.metadata, image: stored.image)
         }
-        if let fresh = await fetch(id) {
-            store(fresh, id: id, at: now())
-            return fresh
+        guard let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: id) else { return readLoaded(id) }
+        guard let payload = await fetch(lookup), let parsed = AppStoreArtworkLookup.record(from: payload) else {
+            return readLoaded(id)
         }
-        return cachedData(id)
+        var image: Data?
+        if parsed.found, let artwork = parsed.artworkURL {
+            if let downloaded = await fetch(artwork), AppStoreArtworkLookup.looksLikeImage(downloaded) {
+                image = downloaded
+            }
+        }
+        let metadata = MoreAppsLiveMetadata(
+            found: parsed.found,
+            name: parsed.trackName,
+            tagline: parsed.tagline,
+            averageUserRating: parsed.averageUserRating,
+            userRatingCount: parsed.userRatingCount,
+            primaryGenreName: parsed.primaryGenreName
+        )
+        let stored = Stored(metadata: metadata, image: image, fetchedAt: now())
+        write(stored, id: id)
+        return MoreAppsLoaded(metadata: metadata, image: image)
     }
 
-    private func fetch(_ id: String) async -> Data? {
-        guard let lookup = AppStoreArtworkLookup.lookupURL(appStoreID: id) else { return nil }
-        guard let lookupBody = await body(from: lookup) else { return nil }
-        guard let artwork = AppStoreArtworkLookup.artworkURL(from: lookupBody) else { return nil }
-        guard let image = await body(from: artwork), AppStoreArtworkLookup.looksLikeImage(image) else { return nil }
-        return image
+    private func readLoaded(_ id: String) -> MoreAppsLoaded? {
+        guard let stored = read(id) else { return nil }
+        return MoreAppsLoaded(metadata: stored.metadata, image: stored.image)
     }
 
-    private func body(from url: URL) async -> Data? {
+    private func read(_ id: String) -> Stored? {
+        let key = id as NSString
+        if let box = memory.object(forKey: key) {
+            return Stored(metadata: box.metadata, image: box.image, fetchedAt: box.fetchedAt)
+        }
+        guard let data = try? Data(contentsOf: jsonURL(id)),
+              let disk = try? JSONDecoder().decode(MoreAppsDiskRecord.self, from: data) else {
+            return nil
+        }
+        let image = try? Data(contentsOf: imageURL(id))
+        let stored = Stored(
+            metadata: disk.metadata,
+            image: (image?.isEmpty == false) ? image : nil,
+            fetchedAt: Date(timeIntervalSince1970: disk.fetchedAt)
+        )
+        memory.setObject(
+            MoreAppsCacheBox(metadata: stored.metadata, image: stored.image, fetchedAt: stored.fetchedAt),
+            forKey: key
+        )
+        return stored
+    }
+
+    private func write(_ stored: Stored, id: String) {
+        memory.setObject(
+            MoreAppsCacheBox(metadata: stored.metadata, image: stored.image, fetchedAt: stored.fetchedAt),
+            forKey: id as NSString
+        )
+        let files = FileManager.default
+        try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        let disk = MoreAppsDiskRecord(metadata: stored.metadata, fetchedAt: stored.fetchedAt)
+        if let data = try? JSONEncoder().encode(disk) {
+            try? data.write(to: jsonURL(id), options: .atomic)
+        }
+        if let image = stored.image, !image.isEmpty {
+            try? image.write(to: imageURL(id), options: .atomic)
+        } else {
+            try? files.removeItem(at: imageURL(id))
+        }
+    }
+
+    private func jsonURL(_ id: String) -> URL {
+        directory.appendingPathComponent("\(id).json")
+    }
+
+    private func imageURL(_ id: String) -> URL {
+        directory.appendingPathComponent("\(id).img")
+    }
+
+    private static func sessionData(_ session: URLSession, url: URL) async -> Data? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         do {
             let (data, response) = try await session.data(from: url)
@@ -59,50 +156,61 @@ actor MoreAppsIconLoader {
         }
     }
 
-    private func cachedData(_ id: String) -> Data? {
-        let key = id as NSString
-        if let data = memory.object(forKey: key)?.data, !data.isEmpty {
-            return data
-        }
-        guard let data = try? Data(contentsOf: imageURL(id)), !data.isEmpty else { return nil }
-        memory.setObject(MoreAppsIconBytes(data), forKey: key)
-        return data
-    }
-
-    private func store(_ data: Data, id: String, at date: Date) {
-        memory.setObject(MoreAppsIconBytes(data), forKey: id as NSString)
-        let files = FileManager.default
-        try? files.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: imageURL(id), options: .atomic)
-        let stamp = Data(String(date.timeIntervalSince1970).utf8)
-        try? stamp.write(to: stampURL(id), options: .atomic)
-    }
-
-    private func fetchedAt(_ id: String) -> Date? {
-        guard let text = try? String(contentsOf: stampURL(id), encoding: .utf8) else { return nil }
-        guard let interval = TimeInterval(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return Date(timeIntervalSince1970: interval)
-    }
-
-    private func imageURL(_ id: String) -> URL {
-        directory.appendingPathComponent("\(id).img")
-    }
-
-    private func stampURL(_ id: String) -> URL {
-        directory.appendingPathComponent("\(id).stamp")
-    }
-
     private static func defaultDirectory() -> URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return base.appendingPathComponent("KraigMoreApps/icons", isDirectory: true)
     }
-}
 
-final class MoreAppsIconBytes: NSObject {
-    let data: Data
-
-    init(_ data: Data) {
-        self.data = data
+    private struct Stored {
+        var metadata: MoreAppsLiveMetadata
+        var image: Data?
+        var fetchedAt: Date
     }
 }
+
+struct MoreAppsDiskRecord: Codable {
+    var found: Bool
+    var name: String?
+    var tagline: String?
+    var averageUserRating: Double?
+    var userRatingCount: Int?
+    var primaryGenreName: String?
+    var fetchedAt: TimeInterval
+
+    init(metadata: MoreAppsLiveMetadata, fetchedAt: Date) {
+        found = metadata.found
+        name = metadata.name
+        tagline = metadata.tagline
+        averageUserRating = metadata.averageUserRating
+        userRatingCount = metadata.userRatingCount
+        primaryGenreName = metadata.primaryGenreName
+        self.fetchedAt = fetchedAt.timeIntervalSince1970
+    }
+
+    var metadata: MoreAppsLiveMetadata {
+        MoreAppsLiveMetadata(
+            found: found,
+            name: name,
+            tagline: tagline,
+            averageUserRating: averageUserRating,
+            userRatingCount: userRatingCount,
+            primaryGenreName: primaryGenreName
+        )
+    }
+}
+
+final class MoreAppsCacheBox: NSObject {
+    let metadata: MoreAppsLiveMetadata
+    let image: Data?
+    let fetchedAt: Date
+
+    init(metadata: MoreAppsLiveMetadata, image: Data?, fetchedAt: Date) {
+        self.metadata = metadata
+        self.image = image
+        self.fetchedAt = fetchedAt
+    }
+}
+
+@available(*, deprecated, renamed: "MoreAppsMetadataLoader", message: "Use MoreAppsMetadataLoader. imageData(for:) still returns the cached icon.")
+typealias MoreAppsIconLoader = MoreAppsMetadataLoader

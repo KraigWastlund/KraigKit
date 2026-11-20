@@ -14,7 +14,9 @@ final class MoreAppsTests: XCTestCase {
         ])
         XCTAssertEqual(MoreAppsCatalog.lostInSpacey.appStoreID, "1061237934")
         XCTAssertEqual(MoreAppsCatalog.lostInSpacey.slug, "spacey")
-        XCTAssertEqual(MoreAppsCatalog.lostInSpacey.tagline, "Swipe, slingshot, get home")
+        XCTAssertEqual(MoreAppsCatalog.lostInSpacey.tagline, "Get home before the void takes you.")
+        XCTAssertEqual(MoreAppsCatalog.rideSpeed.tagline, "Speedometer, map and altimeter built for motorcyclists.")
+        XCTAssertEqual(MoreAppsCatalog.boing.tagline, "Bouncy fun from Kraig.")
         XCTAssertNil(MoreAppsCatalog.lostInSpacey.universalLink)
         XCTAssertEqual(MoreAppsCatalog.rideSpeed.appStoreID, "1507079238")
         XCTAssertEqual(MoreAppsCatalog.rideSpeed.slug, "ridespeed")
@@ -190,6 +192,14 @@ final class MoreAppsTests: XCTestCase {
             AppStoreArtworkLookup.artworkURL(from: data)?.absoluteString,
             "https://example.com/512.jpg"
         )
+        let record = try XCTUnwrap(AppStoreArtworkLookup.record(from: data))
+        XCTAssertTrue(record.found)
+        XCTAssertEqual(record.trackName, "Boing")
+        XCTAssertEqual(record.tagline, "Bouncy levels with a friend.")
+        XCTAssertEqual(record.averageUserRating ?? 0, 4.8, accuracy: 0.01)
+        XCTAssertEqual(record.userRatingCount, 12)
+        XCTAssertEqual(record.primaryGenreName, "Games")
+        XCTAssertEqual(MoreAppsDisplay.caption(genre: record.primaryGenreName, rating: record.averageUserRating), "Games · ★ 4.8")
         XCTAssertEqual(
             AppStoreArtworkLookup.lookupURL(appStoreID: "id6450435508")?.absoluteString,
             "https://itunes.apple.com/lookup?id=6450435508"
@@ -197,7 +207,7 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertNil(AppStoreArtworkLookup.lookupURL(appStoreID: "not-a-number"))
     }
 
-    func testLookupFallsBackAndRejectsBadURLs() {
+    func testLookupFallsBackAndRejectsBadURLs() throws {
         let fallback = Data(#"{"resultCount":1,"results":[{"artworkUrl100":"https://example.com/100.jpg"}]}"#.utf8)
         XCTAssertEqual(AppStoreArtworkLookup.artworkURL(from: fallback)?.absoluteString, "https://example.com/100.jpg")
         let empty512 = Data(#"{"results":[{"artworkUrl512":"  ","artworkUrl100":"https://example.com/100.jpg"}]}"#.utf8)
@@ -212,6 +222,81 @@ final class MoreAppsTests: XCTestCase {
         XCTAssertFalse(AppStoreArtworkLookup.needsRefresh(fetchedAt: now.addingTimeInterval(-86_399), now: now))
         XCTAssertTrue(AppStoreArtworkLookup.needsRefresh(fetchedAt: now.addingTimeInterval(-86_400), now: now))
         XCTAssertTrue(AppStoreArtworkLookup.needsRefresh(fetchedAt: nil, now: now))
+        let empty = Data(#"{"resultCount":0,"results":[]}"#.utf8)
+        let missing = try XCTUnwrap(AppStoreArtworkLookup.record(from: empty))
+        XCTAssertFalse(missing.found)
+        XCTAssertNil(missing.trackName)
+        XCTAssertNil(AppStoreArtworkLookup.artworkURL(from: empty))
+    }
+
+    func testTaglineTrimsTheFirstSentence() {
+        XCTAssertEqual(
+            AppStoreArtworkLookup.tagline(from: "Get home before the void takes you. Oxygen is ticking."),
+            "Get home before the void takes you."
+        )
+        XCTAssertEqual(AppStoreArtworkLookup.tagline(from: "First line\nSecond line stays hidden."), "First line")
+        XCTAssertEqual(AppStoreArtworkLookup.tagline(from: "   "), "")
+        let word = "word "
+        let long = String(repeating: word, count: 30)
+        let clipped = AppStoreArtworkLookup.tagline(from: long, limit: 90)
+        XCTAssertTrue(clipped.hasSuffix("…"))
+        XCTAssertFalse(clipped.dropLast().contains("…"))
+        XCTAssertLessThanOrEqual(clipped.count, 91)
+        XCTAssertFalse(clipped.dropLast().hasSuffix(" "))
+    }
+
+    func testFieldPrecedence() {
+        XCTAssertEqual(MoreAppsDisplay.preferred("Custom", live: "Live", bundled: "Bundled"), "Custom")
+        XCTAssertEqual(MoreAppsDisplay.preferred(nil, live: "Live", bundled: "Bundled"), "Live")
+        XCTAssertEqual(MoreAppsDisplay.preferred("  ", live: "Live", bundled: "Bundled"), "Live")
+        XCTAssertEqual(MoreAppsDisplay.preferred(nil, live: " ", bundled: "Bundled"), "Bundled")
+        XCTAssertEqual(MoreAppsDisplay.actionTitle(universalLink: nil, canOpen: { _ in true }), "View")
+        let link = URL(string: "https://links.example.com/boing")
+        XCTAssertEqual(MoreAppsDisplay.actionTitle(universalLink: link, canOpen: { _ in true }), "Open")
+        XCTAssertEqual(MoreAppsDisplay.actionTitle(universalLink: link, canOpen: { _ in false }), "View")
+
+        var boing = MoreAppsCatalog.boing
+        boing.name = "Boing!"
+        let rows = MoreAppsCatalog.listed(overrides: [boing], hiding: nil)
+        let row = rows.first { $0.app.bundleIdentifier == "com.ktw.boing" }
+        XCTAssertEqual(row?.hostOverrodeName, true)
+        XCTAssertEqual(row?.hostOverrodeTagline, false)
+        XCTAssertEqual(row?.hostSuppliedIcon, false)
+        XCTAssertEqual(
+            MoreAppsDisplay.preferred(row?.hostOverrodeName == true ? row?.app.name : nil, live: "Live Boing", bundled: MoreAppsCatalog.boing.name),
+            "Boing!"
+        )
+        XCTAssertEqual(
+            MoreAppsDisplay.preferred(row?.hostOverrodeTagline == true ? row?.app.tagline : nil, live: "Live tagline", bundled: MoreAppsCatalog.boing.tagline),
+            "Live tagline"
+        )
+        let plain = MoreAppsCatalog.listed(hiding: "com.ktw.boing")
+        XCTAssertTrue(plain.allSatisfy { !$0.hostOverrodeName && !$0.hostOverrodeTagline })
+    }
+
+    func testZeroResultLookupIsCachedForADay() async {
+        let clock = MoreAppsTestClock(Date(timeIntervalSince1970: 1_700_000_000))
+        let log = MoreAppsFetchLog(lookup: Data(#"{"resultCount":0,"results":[]}"#.utf8))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MoreApps-\(UUID().uuidString)", isDirectory: true)
+        let loader = MoreAppsMetadataLoader(directory: directory, now: { clock.date }, fetch: { url in
+            await log.record(url)
+        })
+        let first = await loader.load(appStoreID: "6450435508")
+        XCTAssertEqual(first?.metadata.found, false)
+        XCTAssertNil(first?.image)
+        let countAfterFirst = await log.count()
+        XCTAssertEqual(countAfterFirst, 1)
+        let second = await loader.metadata(for: "6450435508")
+        XCTAssertEqual(second?.found, false)
+        let cachedImage = await loader.imageData(for: "id6450435508")
+        XCTAssertNil(cachedImage)
+        let countAfterSecond = await log.count()
+        XCTAssertEqual(countAfterSecond, 1)
+        clock.date = clock.date.addingTimeInterval(86_400)
+        _ = await loader.load(appStoreID: "6450435508")
+        let countAfterRefresh = await log.count()
+        XCTAssertEqual(countAfterRefresh, 2)
+        try? FileManager.default.removeItem(at: directory)
     }
 
     func testIconFallsBackToAMonogram() {
@@ -241,5 +326,32 @@ final class MoreAppsTests: XCTestCase {
             .moreAppsStyle(MoreAppsStyle(tint: .accentColor, rowBackground: .clear))
             .moreAppsOverlay(isPresented: .constant(false), sourceBundleIdentifier: "com.ktw.boing", chooseIndex: { _ in 0 })
         XCTAssertEqual(MoreAppsAccessibility.rowIdentifier("com.ktw.boing"), "kraigkit.moreapps.row.com.ktw.boing")
+        XCTAssertEqual(MoreAppsLayout.iconSize, 60)
+        XCTAssertEqual(MoreAppsLayout.iconCornerRadius(for: 60), 60 * 0.2237, accuracy: 0.001)
+        XCTAssertEqual(MoreAppsLayout.horizontalPadding, 24)
+        XCTAssertEqual(MoreAppsLayout.verticalPadding, 16)
+        XCTAssertEqual(MoreAppsLayout.rowSpacing, 12)
     }
+}
+
+final class MoreAppsTestClock: @unchecked Sendable {
+    var date: Date
+    init(_ date: Date) { self.date = date }
+}
+
+actor MoreAppsFetchLog {
+    private var calls = 0
+    private let lookup: Data
+
+    init(lookup: Data) {
+        self.lookup = lookup
+    }
+
+    func record(_ url: URL) -> Data? {
+        calls += 1
+        if url.host == "itunes.apple.com" { return lookup }
+        return nil
+    }
+
+    func count() -> Int { calls }
 }

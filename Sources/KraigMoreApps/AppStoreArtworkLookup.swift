@@ -16,15 +16,63 @@ enum AppStoreArtworkLookup {
 
     /// `artworkUrl512`, then `artworkUrl100`. Only `https` URLs are returned.
     static func artworkURL(from data: Data) -> URL? {
+        record(from: data)?.artworkURL
+    }
+
+    /// One lookup payload. A `resultCount` of 0 is a record with `found == false`, not a failure.
+    static func record(from data: Data) -> AppStoreLookupRecord? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        guard root["results"] != nil || root["resultCount"] != nil else { return nil }
         let results = root["results"] as? [[String: Any]] ?? []
-        guard let first = results.first else { return nil }
-        for key in ["artworkUrl512", "artworkUrl100"] {
-            if let url = httpsURL(first[key] as? String) {
-                return url
-            }
+        let count = integer(from: root["resultCount"]) ?? results.count
+        guard count > 0, let first = results.first else {
+            return AppStoreLookupRecord(found: false, trackName: nil, tagline: nil, artworkURL: nil, averageUserRating: nil, userRatingCount: nil, primaryGenreName: nil)
         }
-        return nil
+        let about = first["description"] as? String ?? ""
+        let short = tagline(from: about)
+        return AppStoreLookupRecord(
+            found: true,
+            trackName: nonEmpty(first["trackName"] as? String),
+            tagline: short.isEmpty ? nil : short,
+            artworkURL: artworkURL(in: first),
+            averageUserRating: double(from: first["averageUserRating"]),
+            userRatingCount: integer(from: first["userRatingCount"]),
+            primaryGenreName: nonEmpty(first["primaryGenreName"] as? String)
+        )
+    }
+
+    /// First sentence of the first line, then at most `limit` characters on a word boundary.
+    static func tagline(from description: String, limit: Int = 90) -> String {
+        let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let firstLine = trimmed.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
+        return clip(firstSentence(in: firstLine), limit: limit)
+    }
+
+    static func firstSentence(in text: String) -> String {
+        let endings = Set<Character>([".", "!", "?"])
+        var index = text.startIndex
+        while index < text.endIndex {
+            if endings.contains(text[index]) {
+                let next = text.index(after: index)
+                if next == text.endIndex || text[next].isWhitespace {
+                    return String(text[..<next]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            index = text.index(after: index)
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func clip(_ text: String, limit: Int) -> String {
+        guard text.count > limit, limit > 0 else { return text }
+        let end = text.index(text.startIndex, offsetBy: limit)
+        let prefix = text[..<end]
+        if let space = prefix.lastIndex(of: " "), space > text.startIndex {
+            let word = text[..<space].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !word.isEmpty { return word + "…" }
+        }
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
 
     /// True when the last successful fetch is missing or at least `maxAge` old.
@@ -58,6 +106,34 @@ enum AppStoreArtworkLookup {
         return value
     }
 
+    private static func artworkURL(in item: [String: Any]) -> URL? {
+        for key in ["artworkUrl512", "artworkUrl100"] {
+            if let url = httpsURL(item[key] as? String) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private static func double(from value: Any?) -> Double? {
+        if let number = value as? Double { return number }
+        if let number = value as? Int { return Double(number) }
+        if let number = value as? NSNumber { return number.doubleValue }
+        return nil
+    }
+
+    private static func integer(from value: Any?) -> Int? {
+        if let number = value as? Int { return number }
+        if let number = value as? NSNumber { return number.intValue }
+        return nil
+    }
+
+    private static func nonEmpty(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     private static func httpsURL(_ raw: String?) -> URL? {
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,4 +142,14 @@ enum AppStoreArtworkLookup {
         }
         return url
     }
+}
+
+struct AppStoreLookupRecord: Equatable, Sendable {
+    var found: Bool
+    var trackName: String?
+    var tagline: String?
+    var artworkURL: URL?
+    var averageUserRating: Double?
+    var userRatingCount: Int?
+    var primaryGenreName: String?
 }
