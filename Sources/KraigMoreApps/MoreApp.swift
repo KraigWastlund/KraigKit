@@ -31,7 +31,7 @@ public struct MoreApp: Identifiable, Sendable, Equatable {
         bundleIdentifier: String,
         slug: String,
         universalLink: URL? = nil,
-        tagline: String,
+        tagline: String = "",
         icon: Image? = nil,
         iconAssetName: String? = nil
     ) {
@@ -53,7 +53,7 @@ public enum MoreAppsCatalog {
         appStoreID: "1061237934",
         bundleIdentifier: "com.ktw.spacey",
         slug: "spacey",
-        tagline: "Swipe, slingshot, get home"
+        tagline: "Get home before the void takes you."
     )
 
     public static let rideSpeed = MoreApp(
@@ -61,7 +61,7 @@ public enum MoreAppsCatalog {
         appStoreID: "1507079238",
         bundleIdentifier: "com.v2kapps.motometer",
         slug: "ridespeed",
-        tagline: "Speed, weather, and altitude"
+        tagline: "Speedometer, map and altimeter built for motorcyclists."
     )
 
     public static let boing = MoreApp(
@@ -69,7 +69,7 @@ public enum MoreAppsCatalog {
         appStoreID: "6450435508",
         bundleIdentifier: "com.ktw.boing",
         slug: "boing",
-        tagline: "More from Kraig"
+        tagline: "Bouncy fun from Kraig."
     )
 
     public static let builtIn: [MoreApp] = [lostInSpacey, rideSpeed, boing]
@@ -100,6 +100,72 @@ public enum MoreAppsCatalog {
             return app
         }
     }
+
+    /// Same list as ``entries(overrides:additional:hiding:)``, plus which fields the host replaced.
+    static func listed(
+        overrides: [MoreApp] = [],
+        additional: [MoreApp] = [],
+        hiding bundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> [MoreAppsListedApp] {
+        var order = builtIn.map(\.bundleIdentifier)
+        var items: [String: MoreAppsListedApp] = [:]
+        for app in builtIn {
+            items[app.bundleIdentifier] = listing(for: app, bundled: app, fromHost: false)
+        }
+        func apply(_ app: MoreApp) {
+            if items[app.bundleIdentifier] == nil {
+                order.append(app.bundleIdentifier)
+            }
+            let bundled = builtIn.first { $0.bundleIdentifier == app.bundleIdentifier }
+            items[app.bundleIdentifier] = listing(for: app, bundled: bundled, fromHost: true)
+        }
+        overrides.forEach(apply)
+        additional.forEach(apply)
+        return order.compactMap { id in
+            guard let item = items[id] else { return nil }
+            if let bundleIdentifier, item.app.bundleIdentifier == bundleIdentifier {
+                return nil
+            }
+            return item
+        }
+    }
+
+    static func listing(for app: MoreApp, bundled: MoreApp?, fromHost: Bool) -> MoreAppsListedApp {
+        let overrodeName: Bool
+        let overrodeTagline: Bool
+        if fromHost {
+            if let bundled {
+                overrodeName = !MoreAppsDisplay.sameText(app.name, bundled.name)
+                overrodeTagline = !MoreAppsDisplay.sameText(app.tagline, bundled.tagline)
+            } else {
+                overrodeName = !app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                overrodeTagline = !app.tagline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        } else {
+            overrodeName = false
+            overrodeTagline = false
+        }
+        let iconName = app.iconAssetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return MoreAppsListedApp(
+            app: app,
+            bundledName: bundled?.name ?? app.name,
+            bundledTagline: bundled?.tagline ?? app.tagline,
+            hostOverrodeName: overrodeName,
+            hostOverrodeTagline: overrodeTagline,
+            hostSuppliedIcon: app.icon != nil || !iconName.isEmpty
+        )
+    }
+}
+
+struct MoreAppsListedApp: Identifiable, Equatable {
+    var app: MoreApp
+    var bundledName: String
+    var bundledTagline: String
+    var hostOverrodeName: Bool
+    var hostOverrodeTagline: Bool
+    var hostSuppliedIcon: Bool
+
+    var id: String { app.bundleIdentifier }
 }
 
 /// `ct` for a More Apps store view. `boing` becomes `boing-moreapps`.

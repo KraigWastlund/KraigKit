@@ -1,6 +1,10 @@
 # Changelog
 
-Versions follow the tags. 0.2.9 is the unreleased work on top of 0.2.8.
+Versions follow the tags. 0.2.10 is the unreleased work on top of 0.2.9.
+
+## 0.2.10
+
+- More Apps rows show the App Store icon, name, and a short description, cached for a day. A host override wins, then the live listing, then the bundled name and tagline. A lookup with no results is cached as no live data and does not raise an error. `MoreAppsIconLoader` is a deprecated name for `MoreAppsMetadataLoader`.
 
 ## 0.2.9
 

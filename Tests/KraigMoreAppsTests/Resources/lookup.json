@@ -3,8 +3,13 @@
   "results": [
     {
       "trackId": 6450435508,
+      "trackName": "Boing",
+      "description": "Bouncy levels with a friend. Then more text that should not show.",
       "artworkUrl100": "https://example.com/100.jpg",
-      "artworkUrl512": "https://example.com/512.jpg"
+      "artworkUrl512": "https://example.com/512.jpg",
+      "averageUserRating": 4.8,
+      "userRatingCount": 12,
+      "primaryGenreName": "Games"
     }
   ]
 }
