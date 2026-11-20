@@ -147,8 +147,8 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertNil(FeedbackFormStyle.system.sendFont)
         XCTAssertNil(FeedbackFormStyle.system.messageBackground)
         XCTAssertNil(FeedbackFormStyle.system.footnote)
-        XCTAssertEqual(FeedbackFormStyle.system.messageMinimumHeight, 120)
-        XCTAssertEqual(FeedbackFormStyle(messageMinimumHeight: 96).messageMinimumHeight, 96)
+        XCTAssertEqual(FeedbackFormStyle(messageMinimumHeight: 120), FeedbackFormStyle.system)
+        XCTAssertNotEqual(FeedbackFormStyle(messageMinimumHeight: 96), FeedbackFormStyle.system)
         XCTAssertEqual(FeedbackFormLayout.horizontalPadding, 24)
         XCTAssertEqual(FeedbackFormLayout.verticalPadding, 16)
         XCTAssertEqual(FeedbackFormLayout.spacing, 12)
@@ -173,7 +173,32 @@ final class FeedbackFailureTests: XCTestCase {
         } catch let failure as FeedbackCallFailure {
             XCTAssertEqual(failure.error, .appCheck)
             XCTAssertEqual(failure.detail.error.domain, FeedbackFailureDetail.appCheckDomain)
+            XCTAssertEqual(failure.detail.httpStatus, 403)
+            XCTAssertTrue(failure.detail.codeLine.contains("http 403"))
             XCTAssertEqual(failure.detail, CallableFeedbackTransport.simulatedAppCheckFailure().detail)
+        } catch {
+            XCTFail("unexpected error")
+        }
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testSimulatedAppCheckFailureIgnoresMissingFirebase() async {
+        var calls = 0
+        let transport = CallableFeedbackTransport(
+            functionName: "feedbackToGithub",
+            isConfigured: { false },
+            simulateAppCheckFailure: true,
+            call: { _ in calls += 1 }
+        )
+        do {
+            try await transport.submit(samplePayload())
+            XCTFail("expected app check")
+        } catch let failure as FeedbackCallFailure {
+            XCTAssertEqual(failure.error, .appCheck)
+            XCTAssertEqual(failure.detail.httpStatus, 403)
+            XCTAssertTrue(failure.detail.codeLine.contains("http 403"))
+        } catch let error as FeedbackError {
+            XCTFail("expected app check, got \(error)")
         } catch {
             XCTFail("unexpected error")
         }

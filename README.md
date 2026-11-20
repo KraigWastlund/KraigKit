@@ -9,7 +9,7 @@ Phase 1 tag **0.1.0** has two products:
 | `KraigLogging` | nothing (uses `os.Logger`) | Levels, categories, redaction, extra sinks, an in-memory recent-line buffer |
 | `KraigCrashlytics` | `KraigLogging` and Firebase Crashlytics `13.1.1` or later | Forwards logs and non-fatals to Crashlytics |
 
-Phase 2 adds six products and a Cloud Function. This change does not tag that release. Pin the tag Kraig cuts for it. Until then, 0.1.0 is the only tagged release, and it does not contain the phase 2 products.
+Phase 2 adds six products and a Cloud Function. `KraigMoreApps` came after that. This change does not tag that release. Pin the tag Kraig cuts for it. Until then, 0.1.0 is the only tagged release, and it does not contain the phase 2 products.
 
 | Product | Depends on | What it does |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ Phase 2 adds six products and a Cloud Function. This change does not tag that re
 | `KraigRating` | `KraigLogging` | Review prompt thresholds, version gate, cooldown, and suppression |
 | `KraigWhatsNew` | nothing | Last-seen version tracking, plus a plain list the app can replace |
 | `KraigFeedback` | `KraigLogging` and FirebaseFunctions `13.1.1` or later | Sends a message and redacted logs to the app's Firebase project |
+| `KraigMoreApps` | `KraigShare` | Lists Kraig's other apps and opens them with a universal link or the in-app store |
 
 The kit does not know about an app's product identifiers or brand appearance. `KraigCrashlytics` does not call `FirebaseApp.configure()`. `KraigFirebase` does, only when `GoogleService-Info.plist` is in the app bundle. `KraigCrashlytics` links the `FirebaseCrashlytics` product only. It does not depend on Firebase Analytics.
 
@@ -439,9 +440,13 @@ FirebaseFunctions 13.1.1 through 13.2.0 does not throw when a limited-use token 
 
 After a successful send the form shows a checkmark and `Thanks! Feedback sent.` for 1.75 seconds, announces that text to VoiceOver, runs `onSent`, and closes the sheet. Pass another `FeedbackSentConfirmation` to change the text or the duration. Pass `sentConfirmation: nil` to leave the sheet up; `onSent` then runs as soon as the send succeeds.
 
-The kit owns the form's framing. Horizontal padding is 24 points, vertical padding is 16, and the stack spacing is 12. The message box fills the sheet down to the bottom safe area, or the top of the keyboard, and never shorter than 96 points. A visible status line, error-code line, or footnote takes space from that box. `FeedbackFormStyle.messageMinimumHeight` is still accepted and is ignored. Style the colors, the Send font, the message background, the border, and the footnote. The message prompt wraps. The message box identifier is `kraigkit.feedback.message` and Send is `kraigkit.feedback.send`.
+The kit owns the form's framing. Horizontal padding is 24 points, vertical padding is 16, and the stack spacing is 12. The message box fills the sheet down to the bottom safe area, or the top of the keyboard, and never shorter than 96 points. A visible status line, error-code line, or footnote takes space from that box. `FeedbackFormStyle.messageMinimumHeight` is deprecated and ignored. Style the colors, the Send font, the message background, the border, and the footnote. The message prompt wraps. The message box identifier is `kraigkit.feedback.message` and Send is `kraigkit.feedback.send`.
 
-`CallableFeedbackTransport()` asks the Functions SDK for one limited-use token (`requireLimitedUseAppCheckTokens`) and sends that token. `appCheckTokens` and `limitedUseToken` are deprecated and are not called, because `httpsCallable` cannot attach a token you already fetched. Pass `simulateAppCheckFailure: true` to throw `.appCheck` before any call. An App Check error from a real SDK call is still `.appCheck`.
+`CallableFeedbackTransport()` asks the Functions SDK for one limited-use token (`requireLimitedUseAppCheckTokens`) and sends that token. `appCheckTokens` and `limitedUseToken` are deprecated and are not called, because `httpsCallable` cannot attach a token you already fetched. Pass `simulateAppCheckFailure: true` to throw `.appCheck` before the Firebase-configured check, including when Firebase is not configured. That error's code line includes `http 403`. An App Check error from a real SDK call is still `.appCheck`.
+
+`UserDefaultsFeedbackStore` keeps the draft and a random rate-limit id. Reading the id counts as use. After one hour with no read the next read replaces it, so the id is not a lifetime identifier. Pass `idleInterval` to change that hour. A key left by an older build, with no last-used time, is replaced on the next read. The client limit (30 seconds, 8 per day) is separate and still uses the submission dates.
+
+`KraigFeedback`, `KraigRating`, and `KraigWhatsNew` ship `PrivacyInfo.xcprivacy`. Each declares `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` and `NSPrivacyTracking` false. `KraigStoreKit` does not read `UserDefaults`, so it has no privacy manifest.
 
 ```swift
 .sheet(isPresented: $showFeedback) {
@@ -450,9 +455,31 @@ The kit owns the form's framing. Horizontal padding is 24 points, vertical paddi
 }
 ```
 
-A client limit (30 seconds, 8 per day) runs before the request. The function rate-limits again. Logs use category `feedback` and do not include the message or the token. A transport failure log includes the error's domain and code line.
+A client limit (30 seconds, 8 per day) runs before the request. The function rate-limits again, using the rotating id above. Logs use category `feedback` and do not include the message or the token. A transport failure log includes the error's domain and code line.
 
 The function, its tests, and the deploy steps are in `functions/feedback-to-github/README.md`. Deploying it and creating `GITHUB_FEEDBACK_TOKEN` are not part of this package. Adding `FeedbackError.appCheck` and `FeedbackError.invalid` means a switch on `FeedbackError` has to handle those cases.
+
+## KraigMoreApps
+
+The kit lists Lost in Spacey (`1061237934`, `com.ktw.spacey`), RideSpeed (`1507079238`, `com.v2kapps.motometer`), and Boing (`6450435508`, `com.ktw.boing`). The app whose bundle id is `Bundle.main.bundleIdentifier` is hidden. Pass `overrides` to replace an entry (tagline, icon, universal link) and `additional` to add one. Pass `apps` to `MoreAppsView` to use your own list. The source app is still hidden.
+
+Taglines for Lost in Spacey and RideSpeed are their App Store subtitles. Boing's listing is not public, so its tagline is `More from Kraig` until an app overrides it. Universal links are nil until an app sets one. Pass an `Image` on the entry, or an asset name or SF Symbol in `iconAssetName`. A missing asset becomes a monogram.
+
+A tap opens the universal link with `universalLinksOnly`. There is no `canOpenURL` check and no `LSApplicationQueriesSchemes` entry. If that open fails, or the entry has no link, iOS presents `SKStoreProductViewController` with the App Store id. `ct` is the source app slug plus `-moreapps`, for example `boing-moreapps`. `pt` is the provider token when the app passes one. Those items are built with `ShareLinkBuilder` and `ShareCampaign`, the same helpers as a smart link.
+
+The kit owns the list framing: 24 point horizontal padding, 16 point vertical padding, and 12 point spacing between rows. `MoreAppsStyle` sets colors, the row background, and the fonts. `MoreAppsLinkRow` is the Settings label. It does not add padding or a chevron, so a `NavigationLink` can wrap it.
+
+`.moreAppsOverlay(isPresented:)` shows an `SKOverlay` for one other app, chosen at random, with the same `ct` and `pt`. Set `isPresented` to false to dismiss it. On macOS the overlay does nothing and a tap opens the App Store URL instead of the in-app store.
+
+```swift
+NavigationLink {
+    MoreAppsView(providerToken: providerToken)
+} label: {
+    MoreAppsLinkRow()
+}
+.moreAppsStyle(MoreAppsStyle(tint: tint, rowBackground: row))
+.moreAppsOverlay(isPresented: $showMoreApps, providerToken: providerToken)
+```
 
 ## Tests
 
