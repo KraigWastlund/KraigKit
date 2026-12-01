@@ -5,10 +5,11 @@ import XCTest
 
 final class FeedbackScreenshotTests: XCTestCase {
     func testJPEGStripsExifAndFitsTheLongEdge() throws {
-        let wide = try png(width: 2400, height: 800)
+        let wide = try taggedJPEG(width: 2400, height: 800)
+        XCTAssertTrue(FeedbackScreenshotEncoder.containsPrivateMetadata(wide))
         let jpeg = try XCTUnwrap(FeedbackScreenshotEncoder.jpeg(from: wide))
         XCTAssertTrue(FeedbackScreenshotEncoder.isJPEG(jpeg))
-        XCTAssertFalse(FeedbackScreenshotEncoder.containsExif(jpeg))
+        XCTAssertFalse(FeedbackScreenshotEncoder.containsPrivateMetadata(jpeg))
         XCTAssertLessThanOrEqual(jpeg.count, FeedbackScreenshotEncoder.maximumBytes)
         let size = try XCTUnwrap(FeedbackScreenshotEncoder.pixelSize(jpeg))
         XCTAssertLessThanOrEqual(max(size.width, size.height), 1920)
@@ -43,6 +44,32 @@ final class FeedbackScreenshotTests: XCTestCase {
         let encoded = try XCTUnwrap(withImage.wire["screenshot"] as? String)
         XCTAssertEqual(encoded, jpeg.base64EncodedString())
         XCTAssertFalse(encoded.isEmpty)
+    }
+
+    /// A JPEG carrying GPS, camera, and capture-time metadata, like a photo from the library.
+    private func taggedJPEG(width: Int, height: Int) throws -> Data {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(try png(width: width, height: height) as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        let properties: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 40.76,
+                kCGImagePropertyGPSLatitudeRef: "N",
+                kCGImagePropertyGPSLongitude: 111.89,
+                kCGImagePropertyGPSLongitudeRef: "W",
+            ],
+            kCGImagePropertyTIFFDictionary: [
+                kCGImagePropertyTIFFMake: "Apple",
+                kCGImagePropertyTIFFModel: "iPhone 16 Pro",
+            ],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: "2026:12:01 15:00:00",
+            ],
+        ]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     private func png(width: Int, height: Int) throws -> Data {

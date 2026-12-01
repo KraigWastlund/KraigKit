@@ -41,8 +41,23 @@ enum FeedbackScreenshotEncoder {
         data.count >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF
     }
 
-    static func containsExif(_ data: Data) -> Bool {
-        data.range(of: Data("Exif".utf8)) != nil
+    /// True if the file carries location, camera, or capture-time metadata.
+    /// ImageIO always writes a small Exif block with pixel sizes, so the block alone is not checked.
+    static func containsPrivateMetadata(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return false
+        }
+        if properties[kCGImagePropertyGPSDictionary] != nil { return true }
+        if let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
+           tiff[kCGImagePropertyTIFFMake] != nil || tiff[kCGImagePropertyTIFFModel] != nil {
+            return true
+        }
+        if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
+           exif[kCGImagePropertyExifDateTimeOriginal] != nil || exif[kCGImagePropertyExifMakerNote] != nil {
+            return true
+        }
+        return false
     }
 
     static func pixelSize(_ data: Data) -> (width: Int, height: Int)? {
