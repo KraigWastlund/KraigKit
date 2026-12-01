@@ -1,3 +1,11 @@
+import { randomBytes } from "node:crypto";
+import {
+  feedbackScreenshotMarkdown,
+  jpegFromBase64,
+  screenshotObjectName,
+  type ScreenshotStore,
+} from "./screenshot.js";
+
 export const FEEDBACK_LABEL = "feedback";
 export const FORBIDDEN_LABEL = "claude";
 export const CHANNELS = ["testflight", "production"] as const;
@@ -31,6 +39,7 @@ export interface ValidatedFeedback {
   deviceModel: string;
   channel: FeedbackChannel;
   rateLimitKey: string;
+  screenshot: Buffer | null;
 }
 
 export interface BuiltIssue {
@@ -136,6 +145,8 @@ export function validate(payload: unknown): ValidatedFeedback {
   if (rateLimitKey.length < 8) throw new FeedbackFailure("invalid");
   if (channel !== "testflight" && channel !== "production") throw new FeedbackFailure("invalid");
   if (!Array.isArray(record.logs) || record.logs.length > 200) throw new FeedbackFailure("invalid");
+  const screenshot = jpegFromBase64(record.screenshot);
+  if (screenshot === "invalid") throw new FeedbackFailure("invalid");
   const logs: FeedbackLogLine[] = record.logs.map((entry) => {
     if (!entry || typeof entry !== "object") throw new FeedbackFailure("invalid");
     const line = entry as Record<string, unknown>;
@@ -165,6 +176,7 @@ export function validate(payload: unknown): ValidatedFeedback {
     deviceModel,
     channel,
     rateLimitKey,
+    screenshot,
   };
 }
 
@@ -178,8 +190,9 @@ export function issueTitle(message: string): string {
   return title.length > 100 ? `${title.slice(0, 97)}...` : title;
 }
 
-export function buildIssue(feedback: ValidatedFeedback): BuiltIssue {
+export function buildIssue(feedback: ValidatedFeedback, screenshotURL?: string | null): BuiltIssue {
   const message = escapeHtml(feedback.message);
+  const image = screenshotURL ? feedbackScreenshotMarkdown(screenshotURL) : null;
   const logs = feedback.logs
     .map((line) =>
       escapeHtml(`${line.timestamp} ${line.level} ${line.category} ${line.source} ${line.message}`),
@@ -187,6 +200,7 @@ export function buildIssue(feedback: ValidatedFeedback): BuiltIssue {
     .join("\n");
   const body = [
     message,
+    ...(image ? ["", image] : []),
     "",
     "## Device",
     `- App: ${escapeHtml(feedback.appID)}`,
@@ -247,6 +261,8 @@ export interface HandleFeedbackInput {
   now: number;
   limiter: RateLimiter;
   github: GitHubIssues;
+  screenshots?: ScreenshotStore;
+  randomHex?: string;
 }
 
 export async function handleFeedback(input: HandleFeedbackInput): Promise<GitHubIssueResult> {
@@ -256,7 +272,18 @@ export async function handleFeedback(input: HandleFeedbackInput): Promise<GitHub
   const feedback = validate(input.payload);
   const decision = await input.limiter.take(await sha256(feedback.rateLimitKey), input.now);
   if (!decision.allowed) throw new FeedbackFailure("rate-limited");
-  const issue = buildIssue(feedback);
+  let screenshotURL: string | null = null;
+  if (feedback.screenshot && input.screenshots) {
+    const objectName = screenshotObjectName(input.randomHex ?? randomBytes(32).toString("hex"));
+    if (objectName) {
+      try {
+        screenshotURL = await input.screenshots.savePublicJpeg(objectName, feedback.screenshot);
+      } catch {
+        screenshotURL = null;
+      }
+    }
+  }
+  const issue = buildIssue(feedback, screenshotURL);
   if (issue.labels.includes(FORBIDDEN_LABEL) || issue.body.includes("rateLimitKey")) {
     throw new FeedbackFailure("invalid");
   }

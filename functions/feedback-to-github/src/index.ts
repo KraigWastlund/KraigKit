@@ -1,5 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { onCall, HttpsError, type FunctionsErrorCode } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
@@ -8,6 +10,7 @@ import { signAppStoreConnectJwt } from "./asc-jwt.js";
 import { FeedbackFailure, handleFeedback, internalErrorFields } from "./feedback.js";
 import { firestoreRateLimiter } from "./firestore.js";
 import { createGitHubClient } from "./github.js";
+import { deleteExpiredScreenshots, publicScreenshotURL, SCREENSHOT_PREFIX, type ScreenshotStore } from "./screenshot.js";
 import { importTestFlightFeedback as runTestFlightImport } from "./testflight.js";
 import { firestoreTestFlightLedger } from "./testflight-store.js";
 
@@ -52,6 +55,8 @@ export const feedbackToGithub = onCall(
         now: Date.now(),
         limiter: firestoreRateLimiter(getFirestore()),
         github: createGitHubClient(fetch),
+        screenshots: publicScreenshotStore(),
+        randomHex: randomBytes(32).toString("hex"),
       });
       return { number: result.number, url: result.url };
     } catch (error) {
@@ -61,6 +66,49 @@ export const feedbackToGithub = onCall(
       // Name and code only, plus a redacted message. Never the GitHub token or the request body.
       logger.error("feedbackToGithub failed", internalErrorFields(error));
       throw new HttpsError("internal", "feedback-failed");
+    }
+  },
+);
+
+function publicScreenshotStore(): ScreenshotStore {
+  return {
+    async savePublicJpeg(objectName, bytes) {
+      const bucket = getStorage().bucket();
+      const file = bucket.file(objectName);
+      await file.save(bytes, {
+        resumable: false,
+        public: true,
+        metadata: {
+          contentType: "image/jpeg",
+          cacheControl: "public, max-age=86400",
+        },
+      });
+      return publicScreenshotURL(bucket.name, objectName);
+    },
+  };
+}
+
+/// Deletes feedback screenshots older than 90 days. Object names are not logged.
+export const deleteOldFeedbackScreenshots = onSchedule(
+  {
+    schedule: "every 24 hours",
+    timeoutSeconds: 300,
+  },
+  async () => {
+    try {
+      const bucket = getStorage().bucket();
+      const [files] = await bucket.getFiles({ prefix: SCREENSHOT_PREFIX });
+      const deleted = await deleteExpiredScreenshots(
+        files.map((file) => ({
+          name: file.name,
+          timeCreated: file.metadata.timeCreated,
+          delete: () => file.delete(),
+        })),
+        Date.now(),
+      );
+      logger.info("deleted old feedback screenshots", { deleted });
+    } catch (error) {
+      logger.error("deleteOldFeedbackScreenshots failed", internalErrorFields(error));
     }
   },
 );

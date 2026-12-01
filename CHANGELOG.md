@@ -1,6 +1,10 @@
 # Changelog
 
-Versions follow the tags. 0.3.1 is the unreleased work on top of 0.3.0.
+Versions follow the tags. 0.3.2 is the unreleased work on top of 0.3.1.
+
+## 0.3.2
+
+- Feedback can include one screenshot. The form has an Attach screenshot control, and the app can set one image on the sender. It is re-encoded as JPEG, at most 1920 points on the long edge and about 1.5 MB, with EXIF and GPS removed, then sent as base64. The function stores it with the Admin SDK and embeds a stable https URL in the issue. Storage rules deny client access. Screenshots older than 90 days are deleted.
 
 ## 0.3.1
 

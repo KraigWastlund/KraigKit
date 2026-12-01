@@ -13,6 +13,21 @@ The function name is `feedbackToGithub`. KraigFeedback calls that name. It runs 
 - Labels are `feedback` and either `testflight` or `production`. The `claude` label is never applied.
 - The title is the first line of the message. The body has the message, app id, version, build, system version, device model, channel, and the logs inside a collapsed `<details>` block.
 - Emails and token-shaped strings in the message and logs are replaced before the issue is created.
+- An optional `screenshot` field is base64 JPEG. It must start with JPEG magic bytes and stay under about 1.5 MB. The bytes, tokens, and signed URLs are not logged.
+
+## Screenshots
+
+The Admin SDK writes the JPEG to the project's default Storage bucket at `feedback-screenshots/<64 hex chars>.jpg`. The object is saved with a public-read ACL. The issue embeds `https://storage.googleapis.com/<bucket>/feedback-screenshots/<id>.jpg`. That URL has no query string, token, or signature, so it is not dropped the way a signed TestFlight image URL is.
+
+`storage.rules` denies every client read and write. The Firebase client SDKs cannot list or fetch the objects. The Admin SDK bypasses those rules, and the public GCS URL is what GitHub fetches. This needs object ACLs, so the default bucket cannot use uniform bucket-level access. If `public: true` fails, the issue is still opened and the screenshot is left out.
+
+`deleteOldFeedbackScreenshots` runs every 24 hours and deletes objects under that prefix whose create time is older than 90 days. It logs only the count.
+
+Deploying the function or the storage rules is not part of this package. From the repo root, when you are ready:
+
+```bash
+firebase deploy --only functions:feedbackToGithub,functions:deleteOldFeedbackScreenshots,storage
+```
 
 ## Secret and parameter
 

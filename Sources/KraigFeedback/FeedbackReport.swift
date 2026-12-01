@@ -66,11 +66,14 @@ public struct FeedbackReport: Sendable, Equatable, Codable {
     public var message: String
     public var logs: [FeedbackLogLine]
     public var device: FeedbackDeviceInfo
+    /// One JPEG, already re-encoded. Nil when the report has no screenshot.
+    public var screenshotJPEG: Data?
 
-    public init(message: String, logs: [FeedbackLogLine], device: FeedbackDeviceInfo) {
+    public init(message: String, logs: [FeedbackLogLine], device: FeedbackDeviceInfo, screenshotJPEG: Data? = nil) {
         self.message = message
         self.logs = logs
         self.device = device
+        self.screenshotJPEG = screenshotJPEG
     }
 }
 
@@ -86,7 +89,7 @@ public struct FeedbackPayload: Sendable, Equatable, Codable {
     }
 
     public var wire: [String: Any] {
-        [
+        var result: [String: Any] = [
             "message": report.message,
             "logs": report.logs.map { line in
                 [
@@ -105,6 +108,10 @@ public struct FeedbackPayload: Sendable, Equatable, Codable {
             "channel": report.device.channel.rawValue,
             "rateLimitKey": rateLimitKey,
         ]
+        if let screenshot = report.screenshotJPEG, !screenshot.isEmpty {
+            result["screenshot"] = screenshot.base64EncodedString()
+        }
+        return result
     }
 }
 
