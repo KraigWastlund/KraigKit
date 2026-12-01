@@ -33,6 +33,8 @@ public enum FeedbackFormStatus: Equatable, Sendable {
 @MainActor
 public final class FeedbackSender: ObservableObject {
     @Published public private(set) var draft: String
+    /// One optional screenshot. The form picker and the app both set this. A new value replaces the previous one.
+    @Published public private(set) var screenshot: Data?
     @Published public private(set) var status: FeedbackFormStatus
     /// Domains and codes from the last transport failure. Nil after a success, an empty message, or the client rate limit.
     /// Safe to log: it has no message text and no token.
@@ -78,6 +80,11 @@ public final class FeedbackSender: ObservableObject {
         store.draft = text
     }
 
+    /// Stores one image for the next send. Pass nil to remove it. The bytes are not written to UserDefaults.
+    public func attachScreenshot(_ data: Data?) {
+        screenshot = data
+    }
+
     /// Sends the current draft. On failure the draft is still here and ``status`` explains why.
     @discardableResult
     public func submit() async -> Result<Void, FeedbackError> {
@@ -89,7 +96,12 @@ public final class FeedbackSender: ObservableObject {
         if let until = nextAllowedDate() {
             return recordFailure(.rateLimited(until: until), detail: nil)
         }
-        let report = FeedbackReport(message: message, logs: logLines(), device: device)
+        let report = FeedbackReport(
+            message: message,
+            logs: logLines(),
+            device: device,
+            screenshotJPEG: screenshot.flatMap { FeedbackScreenshotEncoder.jpeg(from: $0) }
+        )
         let payload = FeedbackPayload(report: report, rateLimitKey: store.rateLimitKey)
         do {
             try await transport.submit(payload)
@@ -104,6 +116,7 @@ public final class FeedbackSender: ObservableObject {
         recordSubmission()
         draft = ""
         store.draft = ""
+        screenshot = nil
         status = .sent
         log.info("feedback submit sent channel \(device.channel.rawValue, privacy: .public)", category: "feedback")
         return .success(())

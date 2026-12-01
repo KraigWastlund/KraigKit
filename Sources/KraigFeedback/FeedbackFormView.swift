@@ -1,4 +1,10 @@
+import PhotosUI
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Colors the app can apply to ``FeedbackFormView``. Nil uses the system color.
 /// The kit does not choose an app's tint or background.
@@ -89,6 +95,7 @@ extension View {
 public enum FeedbackAccessibility {
     public static let messageIdentifier = "kraigkit.feedback.message"
     public static let sendIdentifier = "kraigkit.feedback.send"
+    public static let screenshotIdentifier = "kraigkit.feedback.screenshot"
 }
 
 /// Framing the kit owns. Apps do not set these.
@@ -109,9 +116,13 @@ public struct FeedbackFormView: View {
     @Environment(\.feedbackFormStyle) private var style
     @Environment(\.dismiss) private var dismiss
     @State private var confirmationTask: Task<Void, Never>? = nil
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var screenshotPreview: Image?
     private let title: String
     private let messagePrompt: String
     private let sendTitle: String
+    private let attachTitle: String
+    private let removeTitle: String
     private let statusText: (FeedbackFormStatus) -> String
     private let sentConfirmation: FeedbackSentConfirmation?
     private let onSent: (@MainActor () -> Void)?
@@ -124,6 +135,8 @@ public struct FeedbackFormView: View {
         title: String = "Feedback",
         messagePrompt: String = "Message",
         sendTitle: String = "Send",
+        attachTitle: String = "Attach screenshot",
+        removeTitle: String = "Remove",
         statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText,
         sentConfirmation: FeedbackSentConfirmation? = .standard,
         onSent: (@MainActor () -> Void)? = nil,
@@ -134,6 +147,8 @@ public struct FeedbackFormView: View {
             title: title,
             messagePrompt: messagePrompt,
             sendTitle: sendTitle,
+            attachTitle: attachTitle,
+            removeTitle: removeTitle,
             statusText: statusText,
             sentConfirmation: sentConfirmation,
             onSent: onSent,
@@ -153,6 +168,8 @@ public struct FeedbackFormView: View {
         title: String = "Feedback",
         messagePrompt: String = "Message",
         sendTitle: String = "Send",
+        attachTitle: String = "Attach screenshot",
+        removeTitle: String = "Remove",
         statusText: @escaping (FeedbackFormStatus) -> String = FeedbackFormStatus.plainText,
         sentConfirmation: FeedbackSentConfirmation? = .standard,
         onSent: (@MainActor () -> Void)? = nil,
@@ -164,6 +181,8 @@ public struct FeedbackFormView: View {
         self.title = title
         self.messagePrompt = messagePrompt
         self.sendTitle = sendTitle
+        self.attachTitle = attachTitle
+        self.removeTitle = removeTitle
         self.statusText = statusText
         self.sentConfirmation = sentConfirmation
         self.onSent = onSent
@@ -197,7 +216,14 @@ public struct FeedbackFormView: View {
         }
         .modifier(FeedbackFormChrome(style: style))
         .onChange(of: sender.status) { _, status in
+            if status == .sent {
+                pickerItem = nil
+                screenshotPreview = nil
+            }
             startSentConfirmation(for: status)
+        }
+        .onChange(of: pickerItem) { _, item in
+            Task { await loadScreenshot(item) }
         }
         .onDisappear {
             confirmationTask?.cancel()
@@ -229,6 +255,7 @@ public struct FeedbackFormView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             messageBox
+            screenshotRow
             if !status.isEmpty {
                 Text(status)
                     .font(.subheadline)
@@ -252,6 +279,47 @@ public struct FeedbackFormView: View {
         }
         .padding(.horizontal, FeedbackFormLayout.horizontalPadding)
         .padding(.vertical, FeedbackFormLayout.verticalPadding)
+    }
+
+    private var screenshotRow: some View {
+        HStack(spacing: FeedbackFormLayout.spacing) {
+            PhotosPicker(selection: $pickerItem, matching: .images) {
+                Label(attachTitle, systemImage: "photo")
+                    .font(style.sendFont ?? .subheadline)
+                    .foregroundStyle(style.tint ?? Color.accentColor)
+            }
+            .accessibilityIdentifier(FeedbackAccessibility.screenshotIdentifier)
+            .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation))
+            if sender.screenshot != nil {
+                if let screenshotPreview {
+                    screenshotPreview
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityHidden(true)
+                }
+                Button(removeTitle) {
+                    pickerItem = nil
+                    screenshotPreview = nil
+                    sender.attachScreenshot(nil)
+                }
+                .font(.subheadline)
+                .foregroundStyle(style.secondary ?? .secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func loadScreenshot(_ item: PhotosPickerItem?) async {
+        guard let item else {
+            sender.attachScreenshot(nil)
+            screenshotPreview = nil
+            return
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        sender.attachScreenshot(data)
+        screenshotPreview = FeedbackScreenshotPreview.image(from: data)
     }
 
     static func showsErrorCode(_ status: FeedbackFormStatus) -> Bool {
@@ -332,6 +400,21 @@ public struct FeedbackFormView: View {
                 dismiss: { dismiss() }
             )
         }
+    }
+}
+
+@MainActor
+private enum FeedbackScreenshotPreview {
+    static func image(from data: Data) -> Image? {
+        #if os(iOS)
+        guard let image = UIImage(data: data) else { return nil }
+        return Image(uiImage: image)
+        #elseif os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
+        #else
+        return nil
+        #endif
     }
 }
 
