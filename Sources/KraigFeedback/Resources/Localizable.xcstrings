@@ -12,6 +12,17 @@
         }
       }
     },
+    "Sending…" : {
+      "comment" : "Shown with a spinner in a centered overlay while feedback is being sent.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending…"
+          }
+        }
+      }
+    },
     "Thanks! Feedback sent." : {
       "comment" : "Brief confirmation after feedback is sent. Shown with a checkmark, then the sheet closes.",
       "localizations" : {

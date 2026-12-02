@@ -109,6 +109,7 @@ enum FeedbackFormLayout {
 
 /// A plain message box. Send is the top-right confirmation button. Labels are parameters so the app can replace the wording.
 /// Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button.
+/// While a send is in flight, a centered spinner overlay covers the form. The bottom status line is not shown then.
 /// After a successful send, a checkmark and ``FeedbackSentConfirmation/message`` stay up for ``FeedbackSentConfirmation/duration``,
 /// VoiceOver is told, ``onSent`` runs, and the sheet closes. Pass `sentConfirmation: nil` to keep the sheet up.
 public struct FeedbackFormView: View {
@@ -197,7 +198,9 @@ public struct FeedbackFormView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay {
-                if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
+                if Self.showsSendingOverlay(sender.status) {
+                    sendingOverlay
+                } else if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
                     sentConfirmationView(confirmation)
                 }
             }
@@ -256,7 +259,7 @@ public struct FeedbackFormView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             messageBox
             screenshotRow
-            if !status.isEmpty {
+            if !status.isEmpty, Self.showsStatusLine(sender.status) {
                 Text(status)
                     .font(.subheadline)
                     .foregroundStyle(style.secondary ?? .secondary)
@@ -338,6 +341,16 @@ public struct FeedbackFormView: View {
         }
     }
 
+    /// Centered spinner overlay. Replaces the bottom status line while a send is in flight.
+    static func showsSendingOverlay(_ status: FeedbackFormStatus) -> Bool {
+        status == .sending
+    }
+
+    /// The bottom status line is hidden while the sending overlay is up, so the two never appear together.
+    static func showsStatusLine(_ status: FeedbackFormStatus) -> Bool {
+        !showsSendingOverlay(status)
+    }
+
     static func showsSentConfirmation(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {
         status == .sent && confirmation != nil
     }
@@ -354,6 +367,43 @@ public struct FeedbackFormView: View {
         }
     }
 
+    private var formOverlayBackground: Color {
+        if let background = style.background { return background }
+        #if os(iOS)
+        return Color(uiColor: .systemBackground)
+        #elseif os(macOS)
+        return Color(nsColor: .windowBackgroundColor)
+        #else
+        return Color.clear
+        #endif
+    }
+
+    private var sendingMessage: String {
+        FeedbackLocalization.string(
+            "Sending…",
+            default: "Sending…",
+            comment: "Shown with a spinner in a centered overlay while feedback is being sent."
+        )
+    }
+
+    private var sendingOverlay: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(style.tint ?? Color.accentColor)
+            Text(sendingMessage)
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(style.foreground ?? .primary)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(formOverlayBackground)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(sendingMessage)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
     private func sentConfirmationView(_ confirmation: FeedbackSentConfirmation) -> some View {
         VStack(spacing: 16) {
             checkmark
@@ -364,7 +414,7 @@ public struct FeedbackFormView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(style.background ?? Color(.systemBackground))
+        .background(formOverlayBackground)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(confirmation.message)
     }

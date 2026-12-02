@@ -2,9 +2,10 @@
 
 Versions follow the tags.
 
-## Unreleased
+## 0.3.3
 
-- The feedback Cloud Function writes a marketing name next to the hardware model in the GitHub issue, for example `iPhone 16 Pro (iPhone17,1)`. Unknown identifiers stay as the raw id. This is a function change only; there is no new kit tag.
+- While feedback is sending, the form shows a centered spinner overlay with `Sending…` (the app catalog can override that string). The bottom status line is hidden for that state, so the two never appear together.
+- The feedback Cloud Function writes a marketing name next to the hardware model in the GitHub issue, for example `iPhone 16 Pro (iPhone17,1)`. Unknown identifiers stay as the raw id.
 
 ## 0.3.2
 

@@ -24,6 +24,17 @@ final class FeedbackSentConfirmationTests: XCTestCase {
         XCTAssertFalse(FeedbackFormView.showsSentConfirmation(.sending, confirmation: .standard))
     }
 
+    func testSendingShowsTheCenteredOverlayAndHidesTheStatusLine() {
+        XCTAssertTrue(FeedbackFormView.showsSendingOverlay(.sending))
+        XCTAssertFalse(FeedbackFormView.showsSendingOverlay(.idle))
+        XCTAssertFalse(FeedbackFormView.showsSendingOverlay(.sent))
+        XCTAssertFalse(FeedbackFormView.showsSendingOverlay(.failed(.unavailable)))
+        XCTAssertFalse(FeedbackFormView.showsStatusLine(.sending))
+        XCTAssertTrue(FeedbackFormView.showsStatusLine(.idle))
+        XCTAssertTrue(FeedbackFormView.showsStatusLine(.sent))
+        XCTAssertTrue(FeedbackFormView.showsStatusLine(.failed(.unavailable)))
+    }
+
     func testConfirmationAnnouncesWaitsThenCloses() async {
         var announced: [String] = []
         var slept: [TimeInterval] = []
