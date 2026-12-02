@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { marketingDeviceModel } from "./device-model.js";
 import {
   feedbackScreenshotMarkdown,
   jpegFromBase64,
@@ -207,7 +208,7 @@ export function buildIssue(feedback: ValidatedFeedback, screenshotURL?: string |
     `- Version: ${escapeHtml(feedback.version)}`,
     `- Build: ${escapeHtml(feedback.build)}`,
     `- System: ${escapeHtml(feedback.systemVersion)}`,
-    `- Model: ${escapeHtml(feedback.deviceModel)}`,
+    `- Model: ${escapeHtml(marketingDeviceModel(feedback.deviceModel))}`,
     `- Channel: ${feedback.channel}`,
     "",
     "<details>",

@@ -193,3 +193,11 @@ test("missing token or repo is misconfigured", async () => {
     (error: unknown) => error instanceof FeedbackFailure && error.code === "misconfigured",
   );
 });
+
+test("known device models show a marketing name and unknown ids stay raw", () => {
+  const pro = buildIssue(validate(payload({ deviceModel: "iPhone17,1" })));
+  assert.match(pro.body, /^- Model: iPhone 16 Pro \(iPhone17,1\)$/m);
+  const unknown = buildIssue(validate(payload({ deviceModel: "iPhone99,1" })));
+  assert.match(unknown.body, /^- Model: iPhone99,1$/m);
+  assert.equal(unknown.body.includes("iPhone 16 Pro"), false);
+});

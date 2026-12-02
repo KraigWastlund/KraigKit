@@ -1,6 +1,10 @@
 # Changelog
 
-Versions follow the tags. 0.3.2 is the unreleased work on top of 0.3.1.
+Versions follow the tags.
+
+## Unreleased
+
+- The feedback Cloud Function writes a marketing name next to the hardware model in the GitHub issue, for example `iPhone 16 Pro (iPhone17,1)`. Unknown identifiers stay as the raw id. This is a function change only; there is no new kit tag.
 
 ## 0.3.2
 

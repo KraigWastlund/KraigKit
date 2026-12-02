@@ -11,7 +11,7 @@ The function name is `feedbackToGithub`. KraigFeedback calls that name. It runs 
 - Rate-limits each caller (5 requests per hour) using a hash of the client's rate-limit key in Firestore collection `feedbackRateLimits`. The raw key and the GitHub token are not stored.
 - Opens an issue in the repo named by `GITHUB_FEEDBACK_REPO`.
 - Labels are `feedback` and either `testflight` or `production`. The `claude` label is never applied.
-- The title is the first line of the message. The body has the message, app id, version, build, system version, device model, channel, and the logs inside a collapsed `<details>` block.
+- The title is the first line of the message. The body has the message, app id, version, build, system version, device model (a marketing name plus the hardware id when known, for example `iPhone 16 Pro (iPhone17,1)`), channel, and the logs inside a collapsed `<details>` block.
 - Emails and token-shaped strings in the message and logs are replaced before the issue is created.
 - An optional `screenshot` field is base64 JPEG. It must start with JPEG magic bytes and stay under about 1.5 MB. The bytes, tokens, and signed URLs are not logged.
 
