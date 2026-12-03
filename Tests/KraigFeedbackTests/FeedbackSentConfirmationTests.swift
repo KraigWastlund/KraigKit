@@ -85,4 +85,29 @@ final class FeedbackSentConfirmationTests: XCTestCase {
         XCTAssertFalse(sent)
         XCTAssertFalse(dismissed)
     }
+
+    func testRateLimitDisablesSendAndKeepsTheConfirmationVisible() {
+        XCTAssertFalse(FeedbackFormView.sendIsEnabled(.idle, confirmation: .standard, rateLimited: true))
+        XCTAssertFalse(FeedbackFormView.sendIsEnabled(.sent, confirmation: .standard, rateLimited: true))
+        XCTAssertTrue(FeedbackFormView.sendIsEnabled(.idle, confirmation: .standard, rateLimited: false))
+        XCTAssertTrue(FeedbackFormView.showsSentConfirmation(.idle, confirmation: .standard, rateLimited: true), "reopening during a wait still shows Feedback sent")
+        XCTAssertTrue(FeedbackFormView.showsSentConfirmation(.sent, confirmation: .standard, rateLimited: true))
+        XCTAssertFalse(FeedbackFormView.shouldAutoDismissAfterSend(rateLimited: true))
+        XCTAssertTrue(FeedbackFormView.shouldAutoDismissAfterSend(rateLimited: false))
+    }
+
+    func testCooldownAndDailyCapCopy() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let cooldown = FeedbackRateLimitGate(kind: .cooldown, until: now.addingTimeInterval(12.2))
+        XCTAssertEqual(cooldown.secondsRemaining(at: now), 13)
+        XCTAssertEqual(
+            FeedbackRateLimitGate.explanation(cooldown, now: now),
+            "Please wait 13 seconds before sending more feedback."
+        )
+        let cap = FeedbackRateLimitGate(kind: .dailyCap, until: now.addingTimeInterval(3_600))
+        XCTAssertEqual(
+            FeedbackRateLimitGate.explanation(cap, now: now),
+            "You've reached today's feedback limit. You can send more tomorrow."
+        )
+    }
 }

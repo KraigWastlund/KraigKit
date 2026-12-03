@@ -27,6 +27,15 @@ final class FeedbackLocalizationTests: XCTestCase {
 
     func testCatalogDefaultsStayEnglish() {
         XCTAssertEqual(FeedbackSentConfirmation.defaultMessage, "Thanks! Feedback sent.")
+        let now = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(
+            FeedbackRateLimitGate.explanation(FeedbackRateLimitGate(kind: .cooldown, until: now.addingTimeInterval(5)), now: now),
+            "Please wait 5 seconds before sending more feedback."
+        )
+        XCTAssertEqual(
+            FeedbackRateLimitGate.explanation(FeedbackRateLimitGate(kind: .dailyCap, until: now), now: now),
+            "You've reached today's feedback limit. You can send more tomorrow."
+        )
         let detail = FeedbackFailureDetail(
             error: FeedbackFailureDetail.Link(domain: "com.firebase.functions", code: 16)
         )

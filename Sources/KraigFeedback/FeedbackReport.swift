@@ -224,3 +224,59 @@ public struct FeedbackRateLimit: Sendable, Equatable {
         self.window = window
     }
 }
+
+/// Why a send is held back, and until when. The daily cap wins when both would apply.
+public enum FeedbackRateLimitKind: Equatable, Sendable {
+    /// The minimum interval after the last send has not elapsed.
+    case cooldown
+    /// The maximum number of sends in the window has been reached.
+    case dailyCap
+}
+
+public struct FeedbackRateLimitGate: Equatable, Sendable {
+    public var kind: FeedbackRateLimitKind
+    public var until: Date
+
+    public init(kind: FeedbackRateLimitKind, until: Date) {
+        self.kind = kind
+        self.until = until
+    }
+
+    public func secondsRemaining(at now: Date) -> Int {
+        max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+    }
+
+    public static func current(limit: FeedbackRateLimit, submissions: [Date], now: Date) -> FeedbackRateLimitGate? {
+        let window = max(0, limit.window)
+        let recent = submissions.filter { now.timeIntervalSince($0) <= window }.sorted()
+        let maximum = max(1, limit.maximumPerWindow)
+        if recent.count >= maximum, let oldest = recent.first {
+            return FeedbackRateLimitGate(kind: .dailyCap, until: oldest.addingTimeInterval(window))
+        }
+        let interval = max(0, limit.minimumInterval)
+        if let last = recent.last, now.timeIntervalSince(last) < interval {
+            return FeedbackRateLimitGate(kind: .cooldown, until: last.addingTimeInterval(interval))
+        }
+        return nil
+    }
+
+    /// Kit defaults; the app catalog wins when it defines the same key.
+    public static func explanation(_ gate: FeedbackRateLimitGate, now: Date) -> String {
+        switch gate.kind {
+        case .cooldown:
+            let seconds = max(1, gate.secondsRemaining(at: now))
+            return FeedbackLocalization.format(
+                "Please wait %@ seconds before sending more feedback.",
+                default: "Please wait %@ seconds before sending more feedback.",
+                comment: "Shown under Feedback sent during the short cooldown. %@ is the whole seconds remaining.",
+                String(seconds)
+            )
+        case .dailyCap:
+            return FeedbackLocalization.string(
+                "You've reached today's feedback limit. You can send more tomorrow.",
+                default: "You've reached today's feedback limit. You can send more tomorrow.",
+                comment: "Shown under Feedback sent when the daily send cap has been reached."
+            )
+        }
+    }
+}

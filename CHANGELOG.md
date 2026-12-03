@@ -2,7 +2,12 @@
 
 Versions follow the tags.
 
+## 0.3.4
+
+- After feedback is sent, the confirmation keeps “Thanks! Feedback sent.” and, when the client rate limit applies, adds an explanation under it: a live “Please wait N seconds before sending more feedback.” countdown (Send returns at zero), or “You've reached today's feedback limit. You can send more tomorrow.” The sending and sent overlays use a translucent blur. Dismissing the sheet does not cancel an in-flight send. The app catalog can override those strings.
+
 ## 0.3.3
+
 
 - While feedback is sending, the form shows a centered spinner overlay with `Sending…` (the app catalog can override that string). The bottom status line is hidden for that state, so the two never appear together.
 - The feedback Cloud Function writes a marketing name next to the hardware model in the GitHub issue, for example `iPhone 16 Pro (iPhone17,1)`. Unknown identifiers stay as the raw id.

@@ -36,6 +36,10 @@ public final class FeedbackSender: ObservableObject {
     /// One optional screenshot. The form picker and the app both set this. A new value replaces the previous one.
     @Published public private(set) var screenshot: Data?
     @Published public private(set) var status: FeedbackFormStatus
+    /// The active client rate limit, if a send is not allowed right now. Updated after a send, on
+    /// ``refreshRateLimit(now:)``, and when the cooldown expires (then ``status`` returns to ``idle``
+    /// so Send is available again).
+    @Published public private(set) var rateLimitStatus: FeedbackRateLimitGate?
     /// Domains and codes from the last transport failure. Nil after a success, an empty message, or the client rate limit.
     /// Safe to log: it has no message text and no token.
     @Published public private(set) var failureDetail: FeedbackFailureDetail?
@@ -68,6 +72,7 @@ public final class FeedbackSender: ObservableObject {
         self.now = now
         self.draft = store.draft
         self.status = .idle
+        self.rateLimitStatus = FeedbackRateLimitGate.current(limit: rateLimit, submissions: store.submissionDates, now: now())
         if let logLines {
             self.logLines = logLines
         } else {
@@ -83,6 +88,32 @@ public final class FeedbackSender: ObservableObject {
     /// Stores one image for the next send. Pass nil to remove it. The bytes are not written to UserDefaults.
     public func attachScreenshot(_ data: Data?) {
         screenshot = data
+    }
+
+    /// Starts ``submit()`` in a task owned by the sender, so dismissing the sheet does not cancel the send.
+    @discardableResult
+    public func beginSubmit() -> Task<Result<Void, FeedbackError>, Never> {
+        if let submitTask, status == .sending {
+            return submitTask
+        }
+        let task = Task { @MainActor in
+            await self.submit()
+        }
+        submitTask = task
+        return task
+    }
+
+    private var submitTask: Task<Result<Void, FeedbackError>, Never>?
+
+    /// Recomputes ``rateLimitStatus`` from stored submission dates. When a cooldown has elapsed,
+    /// ``status`` returns from ``sent`` to ``idle`` so Send works again.
+    public func refreshRateLimit(now moment: Date? = nil) {
+        let moment = moment ?? now()
+        let gate = FeedbackRateLimitGate.current(limit: rateLimit, submissions: store.submissionDates, now: moment)
+        rateLimitStatus = gate
+        if gate == nil, status == .sent {
+            status = .idle
+        }
     }
 
     /// Sends the current draft. On failure the draft is still here and ``status`` explains why.
@@ -117,24 +148,14 @@ public final class FeedbackSender: ObservableObject {
         draft = ""
         store.draft = ""
         screenshot = nil
+        refreshRateLimit()
         status = .sent
         log.info("feedback submit sent channel \(device.channel.rawValue, privacy: .public)", category: "feedback")
         return .success(())
     }
 
     private func nextAllowedDate() -> Date? {
-        let moment = now()
-        let window = max(0, rateLimit.window)
-        let recent = store.submissionDates.filter { moment.timeIntervalSince($0) <= window }.sorted()
-        let interval = max(0, rateLimit.minimumInterval)
-        if let last = recent.last, moment.timeIntervalSince(last) < interval {
-            return last.addingTimeInterval(interval)
-        }
-        let maximum = max(1, rateLimit.maximumPerWindow)
-        if recent.count >= maximum, let oldest = recent.first {
-            return oldest.addingTimeInterval(window)
-        }
-        return nil
+        FeedbackRateLimitGate.current(limit: rateLimit, submissions: store.submissionDates, now: now())?.until
     }
 
     private func recordSubmission() {

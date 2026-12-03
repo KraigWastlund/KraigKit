@@ -123,6 +123,50 @@ final class FeedbackSenderTests: XCTestCase {
         XCTAssertEqual(sender.draft, "Kept")
     }
 
+    func testGatePrefersTheDailyCapAndReportsCooldown() {
+        let now = Date(timeIntervalSince1970: 5_000)
+        let limit = FeedbackRateLimit(minimumInterval: 30, maximumPerWindow: 8, window: 100)
+        XCTAssertNil(FeedbackRateLimitGate.current(limit: limit, submissions: [now.addingTimeInterval(-30)], now: now))
+        let cooldown = FeedbackRateLimitGate.current(limit: limit, submissions: [now.addingTimeInterval(-5)], now: now)
+        XCTAssertEqual(cooldown?.kind, .cooldown)
+        XCTAssertEqual(cooldown?.until, now.addingTimeInterval(25))
+        let dates = (0..<8).map { now.addingTimeInterval(TimeInterval(-90 + $0 * 10)) }
+        let cap = FeedbackRateLimitGate.current(limit: limit, submissions: dates, now: now)
+        XCTAssertEqual(cap?.kind, .dailyCap)
+    }
+
+    func testRefreshClearsACooldownAndReturnsSend() async {
+        let start = Date(timeIntervalSince1970: 2_000)
+        var current = start
+        let transport = FakeTransport()
+        let store = MemoryFeedbackStore(draft: "Hello")
+        let sender = makeSender(
+            transport: transport,
+            store: store,
+            rateLimit: FeedbackRateLimit(minimumInterval: 30, maximumPerWindow: 8, window: 100),
+            now: { current }
+        )
+        XCTAssertNil(sender.rateLimitStatus)
+        let result = await sender.submit()
+        assertSubmit(result, equals: .success(()))
+        XCTAssertEqual(sender.status, .sent)
+        XCTAssertEqual(sender.rateLimitStatus?.kind, .cooldown)
+        current = start.addingTimeInterval(30)
+        sender.refreshRateLimit(now: current)
+        XCTAssertNil(sender.rateLimitStatus)
+        XCTAssertEqual(sender.status, .idle)
+        XCTAssertTrue(FeedbackFormView.sendIsEnabled(sender.status, confirmation: .standard, rateLimited: sender.rateLimitStatus != nil))
+    }
+
+    func testBeginSubmitKeepsTheSendOnTheSender() async {
+        let transport = FakeTransport()
+        let sender = makeSender(transport: transport, store: MemoryFeedbackStore(draft: "Hello"))
+        let result = await sender.beginSubmit().value
+        assertSubmit(result, equals: .success(()))
+        XCTAssertEqual(sender.status, .sent)
+        XCTAssertEqual(transport.payloads.count, 1)
+    }
+
     private func makeLog() -> Log {
         Log(subsystem: "test.feedback", minimumLevel: .info, now: { Date(timeIntervalSince1970: 10) })
     }

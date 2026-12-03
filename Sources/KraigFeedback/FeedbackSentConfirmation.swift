@@ -1,7 +1,8 @@
 import Foundation
 
-/// The brief confirmation ``FeedbackFormView`` shows after a successful send, then the sheet closes.
-/// Pass nil for `sentConfirmation` to leave the sheet up.
+/// The confirmation ``FeedbackFormView`` shows after a successful send (checkmark and this message).
+/// When a client rate limit applies, an explanation is shown under the message and the sheet stays up.
+/// Otherwise the sheet closes after ``duration``. Pass nil for `sentConfirmation` to skip the overlay.
 public struct FeedbackSentConfirmation: Equatable, Sendable {
     /// How long the confirmation stays up before the sheet closes. The default is between 1.5 and 2 seconds.
     public static let defaultDuration: TimeInterval = 1.75
@@ -23,7 +24,7 @@ public struct FeedbackSentConfirmation: Equatable, Sendable {
         FeedbackLocalization.string(
             "Thanks! Feedback sent.",
             default: "Thanks! Feedback sent.",
-            comment: "Brief confirmation after feedback is sent. Shown with a checkmark, then the sheet closes."
+            comment: "Confirmation after feedback is sent. Shown with a checkmark. A rate-limit explanation may appear under it."
         )
     }
 }

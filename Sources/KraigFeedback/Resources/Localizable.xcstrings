@@ -1,39 +1,61 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Error code: %@" : {
-      "comment" : "Small line under a failed feedback send. %@ is error domains and numeric codes only, never the message or a token.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Error code: %@"
+  "sourceLanguage": "en",
+  "strings": {
+    "Error code: %@": {
+      "comment": "Small line under a failed feedback send. %@ is error domains and numeric codes only, never the message or a token.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error code: %@"
           }
         }
       }
     },
-    "Sending…" : {
-      "comment" : "Shown with a spinner in a centered overlay while feedback is being sent.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sending…"
+    "Sending…": {
+      "comment": "Shown with a spinner in a centered overlay while feedback is being sent.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
           }
         }
       }
     },
-    "Thanks! Feedback sent." : {
-      "comment" : "Brief confirmation after feedback is sent. Shown with a checkmark, then the sheet closes.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thanks! Feedback sent."
+    "Thanks! Feedback sent.": {
+      "comment": "Confirmation after feedback is sent. Shown with a checkmark. A rate-limit explanation may appear under it.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thanks! Feedback sent."
+          }
+        }
+      }
+    },
+    "Please wait %@ seconds before sending more feedback.": {
+      "comment": "Shown under Feedback sent during the short cooldown. %@ is the whole seconds remaining.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please wait %@ seconds before sending more feedback."
+          }
+        }
+      }
+    },
+    "You've reached today's feedback limit. You can send more tomorrow.": {
+      "comment": "Shown under Feedback sent when the daily send cap has been reached.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You've reached today's feedback limit. You can send more tomorrow."
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

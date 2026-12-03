@@ -96,6 +96,7 @@ public enum FeedbackAccessibility {
     public static let messageIdentifier = "kraigkit.feedback.message"
     public static let sendIdentifier = "kraigkit.feedback.send"
     public static let screenshotIdentifier = "kraigkit.feedback.screenshot"
+    public static let rateLimitIdentifier = "kraigkit.feedback.rateLimit"
 }
 
 /// Framing the kit owns. Apps do not set these.
@@ -109,9 +110,11 @@ enum FeedbackFormLayout {
 
 /// A plain message box. Send is the top-right confirmation button. Labels are parameters so the app can replace the wording.
 /// Presented as a sheet, it shows the grab bar and dismisses by dragging. There is no Done, Cancel, or Close button.
-/// While a send is in flight, a centered spinner overlay covers the form. The bottom status line is not shown then.
-/// After a successful send, a checkmark and ``FeedbackSentConfirmation/message`` stay up for ``FeedbackSentConfirmation/duration``,
-/// VoiceOver is told, ``onSent`` runs, and the sheet closes. Pass `sentConfirmation: nil` to keep the sheet up.
+/// While a send is in flight, a centered spinner overlay covers the form on a translucent blur. The bottom status line is not shown then. After a send, the same overlay keeps “Feedback sent” and, when a client rate limit applies, an explanation under it. Dismissing the sheet does not cancel an in-flight send.
+/// After a successful send, a checkmark and ``FeedbackSentConfirmation/message`` are shown. If a client rate limit applies,
+/// the explanation stays up (with a live cooldown countdown) and the sheet is not closed automatically; Send returns when
+/// the wait is over. Otherwise the confirmation stays for ``FeedbackSentConfirmation/duration``, VoiceOver is told, ``onSent``
+/// runs, and the sheet closes. Pass `sentConfirmation: nil` to skip the overlay.
 public struct FeedbackFormView: View {
     @ObservedObject private var sender: FeedbackSender
     @Environment(\.feedbackFormStyle) private var style
@@ -200,7 +203,7 @@ public struct FeedbackFormView: View {
             .overlay {
                 if Self.showsSendingOverlay(sender.status) {
                     sendingOverlay
-                } else if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation) {
+                } else if let confirmation = sentConfirmation, Self.showsSentConfirmation(sender.status, confirmation: confirmation, rateLimited: sender.rateLimitStatus != nil) {
                     sentConfirmationView(confirmation)
                 }
             }
@@ -208,10 +211,10 @@ public struct FeedbackFormView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(sendTitle) {
-                        Task { await sender.submit() }
+                        _ = sender.beginSubmit()
                     }
                     .font(style.sendFont)
-                    .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation))
+                    .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation, rateLimited: sender.rateLimitStatus != nil))
                     .accessibilityIdentifier(FeedbackAccessibility.sendIdentifier)
                     .accessibilityLabel(sendTitle)
                 }
@@ -228,7 +231,15 @@ public struct FeedbackFormView: View {
         .onChange(of: pickerItem) { _, item in
             Task { await loadScreenshot(item) }
         }
+        .onAppear { sender.refreshRateLimit() }
+        .task {
+            while !Task.isCancelled {
+                sender.refreshRateLimit()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .onDisappear {
+            // Cancel only the auto-dismiss timer. An in-flight send is owned by the sender and continues.
             confirmationTask?.cancel()
         }
     }
@@ -292,7 +303,7 @@ public struct FeedbackFormView: View {
                     .foregroundStyle(style.tint ?? Color.accentColor)
             }
             .accessibilityIdentifier(FeedbackAccessibility.screenshotIdentifier)
-            .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation))
+            .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation, rateLimited: sender.rateLimitStatus != nil))
             if sender.screenshot != nil {
                 if let screenshotPreview {
                     screenshotPreview
@@ -351,31 +362,28 @@ public struct FeedbackFormView: View {
         !showsSendingOverlay(status)
     }
 
-    static func showsSentConfirmation(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {
-        status == .sent && confirmation != nil
+    static func showsSentConfirmation(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?, rateLimited: Bool = false) -> Bool {
+        guard confirmation != nil else { return false }
+        return status == .sent || rateLimited
     }
 
-    /// Send stays enabled until a send starts. It stays disabled while the success confirmation is up.
-    static func sendIsEnabled(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?) -> Bool {
+    /// Send stays enabled until a send starts. It stays disabled while the success confirmation is up
+    /// and while a client rate limit is in effect. It returns when the cooldown reaches zero.
+    static func sendIsEnabled(_ status: FeedbackFormStatus, confirmation: FeedbackSentConfirmation?, rateLimited: Bool = false) -> Bool {
+        if rateLimited { return false }
         switch status {
         case .sending:
-            false
+            return false
         case .sent where confirmation != nil:
-            false
+            return false
         default:
-            true
+            return true
         }
     }
 
-    private var formOverlayBackground: Color {
-        if let background = style.background { return background }
-        #if os(iOS)
-        return Color(uiColor: .systemBackground)
-        #elseif os(macOS)
-        return Color(nsColor: .windowBackgroundColor)
-        #else
-        return Color.clear
-        #endif
+    /// Auto-close the sheet after the confirmation only when there is no wait to explain.
+    static func shouldAutoDismissAfterSend(rateLimited: Bool) -> Bool {
+        !rateLimited
     }
 
     private var sendingMessage: String {
@@ -384,6 +392,12 @@ public struct FeedbackFormView: View {
             default: "Sending…",
             comment: "Shown with a spinner in a centered overlay while feedback is being sent."
         )
+    }
+
+    private var formOverlayBackground: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .ignoresSafeArea()
     }
 
     private var sendingOverlay: some View {
@@ -398,25 +412,41 @@ public struct FeedbackFormView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(formOverlayBackground)
+        .background { formOverlayBackground }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(sendingMessage)
         .accessibilityAddTraits(.updatesFrequently)
     }
 
     private func sentConfirmationView(_ confirmation: FeedbackSentConfirmation) -> some View {
-        VStack(spacing: 16) {
+        let explanation = sender.rateLimitStatus.map { FeedbackRateLimitGate.explanation($0, now: Date()) }
+        return VStack(spacing: 16) {
             checkmark
             Text(confirmation.message)
                 .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(style.foreground ?? .primary)
+            if let explanation, !explanation.isEmpty {
+                Text(explanation)
+                    .font(.body)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(style.secondary ?? .secondary)
+                    .accessibilityIdentifier(FeedbackAccessibility.rateLimitIdentifier)
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(formOverlayBackground)
+        .background { formOverlayBackground }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(confirmation.message)
+        .accessibilityLabel(accessibilityLabel(confirmation: confirmation, explanation: explanation))
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private func accessibilityLabel(confirmation: FeedbackSentConfirmation, explanation: String?) -> String {
+        if let explanation, !explanation.isEmpty {
+            return "\(confirmation.message) \(explanation)"
+        }
+        return confirmation.message
     }
 
     private var checkmark: some View {
@@ -435,20 +465,28 @@ public struct FeedbackFormView: View {
             return
         }
         let message = confirmation.message
+        let explanation = sender.rateLimitStatus.map { FeedbackRateLimitGate.explanation($0, now: Date()) } ?? ""
+        let announcement = explanation.isEmpty ? message : "\(message) \(explanation)"
         let duration = confirmation.duration
         let sleep = sleep
         let announce = announce
         let onSent = onSent
         let dismiss = dismiss
+        let autoDismiss = Self.shouldAutoDismissAfterSend(rateLimited: sender.rateLimitStatus != nil)
         confirmationTask = Task { @MainActor in
-            await FeedbackSentDismissal.perform(
-                message: message,
-                duration: duration,
-                sleep: sleep,
-                announce: announce,
-                onSent: { onSent?() },
-                dismiss: { dismiss() }
-            )
+            if autoDismiss {
+                await FeedbackSentDismissal.perform(
+                    message: announcement,
+                    duration: duration,
+                    sleep: sleep,
+                    announce: announce,
+                    onSent: { onSent?() },
+                    dismiss: { dismiss() }
+                )
+            } else {
+                await announce(announcement)
+                onSent?()
+            }
         }
     }
 }
