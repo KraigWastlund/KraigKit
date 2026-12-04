@@ -1,6 +1,7 @@
 import DeviceCheck
 import FirebaseFunctions
 import KraigLogging
+import SwiftUI
 import XCTest
 @testable import KraigFeedback
 
@@ -155,6 +156,11 @@ final class FeedbackFailureTests: XCTestCase {
         XCTAssertEqual(FeedbackFormLayout.messageFloor, 96)
         XCTAssertNil(FeedbackFormStyle.system.messageBorderColor)
         XCTAssertEqual(FeedbackFormStyle.system.messageBorderWidth, 1)
+        XCTAssertNil(FeedbackFormStyle.system.screenshotButtonTint)
+        let screenshotTint = FeedbackFormStyle(tint: .blue, screenshotButtonTint: .orange)
+        XCTAssertEqual(screenshotTint.tint, .blue)
+        XCTAssertEqual(screenshotTint.screenshotButtonTint, .orange)
+        XCTAssertNotEqual(screenshotTint, FeedbackFormStyle(tint: .blue))
         XCTAssertEqual(FeedbackAccessibility.messageIdentifier, "kraigkit.feedback.message")
         XCTAssertEqual(FeedbackAccessibility.sendIdentifier, "kraigkit.feedback.send")
     }

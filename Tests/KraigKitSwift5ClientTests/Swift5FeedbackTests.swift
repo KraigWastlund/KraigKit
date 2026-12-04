@@ -45,6 +45,8 @@ final class Swift5FeedbackTests: XCTestCase {
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.appCheck)), "Not sent")
         XCTAssertEqual(FeedbackFormStatus.plainText(.failed(.invalid)), "Not sent")
         XCTAssertNil(FeedbackFormStyle.system.tint)
+        XCTAssertNil(FeedbackFormStyle.system.screenshotButtonTint)
+        XCTAssertEqual(FeedbackFormStyle(screenshotButtonTint: Color.orange).screenshotButtonTint, Color.orange)
         XCTAssertEqual(FeedbackAccessibility.messageIdentifier, "kraigkit.feedback.message")
         XCTAssertEqual(FeedbackAccessibility.sendIdentifier, "kraigkit.feedback.send")
         XCTAssertEqual(FeedbackFormStyle(footnote: "Kept locally", messageMinimumHeight: 96).footnote, "Kept locally")

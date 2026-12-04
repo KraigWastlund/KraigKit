@@ -1,6 +1,10 @@
 # Changelog
 
-Versions follow the tags.
+Versions follow the tags. 0.3.5 is the unreleased work on top of 0.3.4.
+
+## 0.3.5
+
+- `FeedbackFormStyle.screenshotButtonTint` colors Attach screenshot, its photo icon, the thumbnail stroke, and Remove. Nil keeps the current tint. Send is unchanged. `.feedbackFormStyle(FeedbackFormStyle(tint: tint, screenshotButtonTint: screenshotTint))`
 
 ## 0.3.4
 

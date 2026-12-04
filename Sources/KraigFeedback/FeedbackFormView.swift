@@ -32,6 +32,8 @@ public struct FeedbackFormStyle: Equatable, Sendable {
     public var messageBorderColor: Color?
     /// Stroke width around the message box. The default is 1.
     public var messageBorderWidth: CGFloat
+    /// Color for Attach screenshot, its photo icon, and Remove. Nil uses ``tint``, then the accent color. Send is unchanged.
+    public var screenshotButtonTint: Color?
 
     public init(
         tint: Color? = nil,
@@ -43,7 +45,8 @@ public struct FeedbackFormStyle: Equatable, Sendable {
         footnote: String? = nil,
         messageMinimumHeight: CGFloat = 120,
         messageBorderColor: Color? = nil,
-        messageBorderWidth: CGFloat = 1
+        messageBorderWidth: CGFloat = 1,
+        screenshotButtonTint: Color? = nil
     ) {
         self.tint = tint
         self.background = background
@@ -55,6 +58,7 @@ public struct FeedbackFormStyle: Equatable, Sendable {
         self.storedMessageMinimumHeight = messageMinimumHeight
         self.messageBorderColor = messageBorderColor
         self.messageBorderWidth = messageBorderWidth
+        self.screenshotButtonTint = screenshotButtonTint
     }
 
     public static let system = FeedbackFormStyle()
@@ -70,6 +74,7 @@ public struct FeedbackFormStyle: Equatable, Sendable {
             && lhs.storedMessageMinimumHeight == rhs.storedMessageMinimumHeight
             && lhs.messageBorderColor == rhs.messageBorderColor
             && lhs.messageBorderWidth == rhs.messageBorderWidth
+            && lhs.screenshotButtonTint == rhs.screenshotButtonTint
     }
 }
 
@@ -295,12 +300,16 @@ public struct FeedbackFormView: View {
         .padding(.vertical, FeedbackFormLayout.verticalPadding)
     }
 
+    private var screenshotTint: Color {
+        style.screenshotButtonTint ?? style.tint ?? Color.accentColor
+    }
+
     private var screenshotRow: some View {
         HStack(spacing: FeedbackFormLayout.spacing) {
             PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label(attachTitle, systemImage: "photo")
                     .font(style.sendFont ?? .subheadline)
-                    .foregroundStyle(style.tint ?? Color.accentColor)
+                    .foregroundStyle(screenshotTint)
             }
             .accessibilityIdentifier(FeedbackAccessibility.screenshotIdentifier)
             .disabled(!Self.sendIsEnabled(sender.status, confirmation: sentConfirmation, rateLimited: sender.rateLimitStatus != nil))
@@ -311,6 +320,12 @@ public struct FeedbackFormView: View {
                         .scaledToFill()
                         .frame(width: 44, height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay {
+                            if style.screenshotButtonTint != nil {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(screenshotTint, lineWidth: 1)
+                            }
+                        }
                         .accessibilityHidden(true)
                 }
                 Button(removeTitle) {
@@ -319,10 +334,11 @@ public struct FeedbackFormView: View {
                     sender.attachScreenshot(nil)
                 }
                 .font(.subheadline)
-                .foregroundStyle(style.secondary ?? .secondary)
+                .foregroundStyle(style.screenshotButtonTint ?? style.secondary ?? .secondary)
             }
             Spacer(minLength: 0)
         }
+        .modifier(OptionalTint(color: style.screenshotButtonTint))
     }
 
     private func loadScreenshot(_ item: PhotosPickerItem?) async {
